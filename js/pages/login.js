@@ -33,7 +33,7 @@
       '      </div>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="login-pin">PIN (6 angka)</label>' +
-      '        <input id="login-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" placeholder="Masukkan 6 angka PIN" autocomplete="current-password" required />' +
+      app.renderPinInput('login-pin', 'Masukkan 6 angka PIN', 'autocomplete="current-password"') +
       '      </div>' +
       '      <button type="submit" id="login-submit" class="btn btn-primary btn-block">Masuk</button>' +
       '    </form>' +
@@ -55,6 +55,7 @@
     var errorBox = document.getElementById('login-error');
     var submitBtn = document.getElementById('login-submit');
     var resetBtn = document.getElementById('btn-reset-demo-login');
+    app.bindPinToggles(container);
 
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -106,15 +107,15 @@
       '    <form id="force-pin-form" novalidate>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="old-pin">PIN Lama</label>' +
-      '        <input id="old-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" placeholder="Masukkan PIN saat ini" required />' +
+      app.renderPinInput('old-pin', 'Masukkan PIN saat ini') +
       '      </div>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="new-pin">PIN Baru (6 angka)</label>' +
-      '        <input id="new-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" placeholder="Minimal 6 angka berbeda" required />' +
+      app.renderPinInput('new-pin', 'Minimal 6 angka berbeda') +
       '      </div>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="confirm-pin">Ulangi PIN Baru</label>' +
-      '        <input id="confirm-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" placeholder="Ketik ulang PIN baru" required />' +
+      app.renderPinInput('confirm-pin', 'Ketik ulang PIN baru') +
       '      </div>' +
       '      <button type="submit" id="pin-submit" class="btn btn-primary btn-block">Simpan PIN Baru &amp; Lanjut</button>' +
       '    </form>' +
@@ -127,6 +128,7 @@
     var form = document.getElementById('force-pin-form');
     var errorBox = document.getElementById('pin-error');
     var submitBtn = document.getElementById('pin-submit');
+    app.bindPinToggles(container);
 
     document.getElementById('btn-logout-force').addEventListener('click', function () {
       app.handleLogout();

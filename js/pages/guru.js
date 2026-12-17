@@ -400,12 +400,21 @@
       currentTab = 'beranda';
     }
 
+    var navIcons = {
+      beranda:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+      qr:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M18 18h3v3h-3z"/><path d="M14 20h1"/></svg>',
+      riwayat:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
+    };
+
     container.innerHTML =
       '<main id="guru-main" class="mobile-main"><div class="card">Memuat data guru...</div></main>' +
       '<nav class="bottom-nav" aria-label="Menu Guru">' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/guru">Sesi</button>' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'qr' ? 'active' : '') + '" data-route="#/guru/qr">Layar QR</button>' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/guru/riwayat">Riwayat</button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/guru"><span class="bottom-nav-icon">' + navIcons.beranda + '</span><span>Sesi</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'qr' ? 'active' : '') + '" data-route="#/guru/qr"><span class="bottom-nav-icon">' + navIcons.qr + '</span><span>Layar QR</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/guru/riwayat"><span class="bottom-nav-icon">' + navIcons.riwayat + '</span><span>Riwayat</span></button>' +
       '</nav>';
 
     container.querySelectorAll('.bottom-nav-item').forEach(function (btn) {

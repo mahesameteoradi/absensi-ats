@@ -443,20 +443,22 @@
       '    <form id="profil-pin-form">' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="p-old-pin">PIN Lama</label>' +
-      '        <input id="p-old-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" required />' +
+      app.renderPinInput('p-old-pin', 'Masukkan PIN saat ini') +
       '      </div>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="p-new-pin">PIN Baru (6 angka)</label>' +
-      '        <input id="p-new-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" required />' +
+      app.renderPinInput('p-new-pin', 'Minimal 6 angka berbeda') +
       '      </div>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="p-conf-pin">Ulangi PIN Baru</label>' +
-      '        <input id="p-conf-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" required />' +
+      app.renderPinInput('p-conf-pin', 'Ketik ulang PIN baru') +
       '      </div>' +
       '      <button type="submit" class="btn btn-primary btn-block">Simpan PIN Baru</button>' +
       '    </form>' +
       '  </section>' +
       '</div>';
+
+    app.bindPinToggles(mainEl);
 
     document.getElementById('profil-pin-form').addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -495,13 +497,24 @@
       currentTab = 'beranda';
     }
 
+    var navIcons = {
+      beranda:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+      riwayat:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+      izin:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+      profil:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
+    };
+
     container.innerHTML =
       '<main id="siswa-main" class="mobile-main"><div class="card">Memuat data siswa...</div></main>' +
       '<nav class="bottom-nav" aria-label="Menu Siswa">' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/siswa">Beranda</button>' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/siswa/riwayat">Riwayat</button>' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'izin' ? 'active' : '') + '" data-route="#/siswa/izin">Izin</button>' +
-      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'profil' ? 'active' : '') + '" data-route="#/siswa/profil">Profil</button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/siswa"><span class="bottom-nav-icon">' + navIcons.beranda + '</span><span>Beranda</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/siswa/riwayat"><span class="bottom-nav-icon">' + navIcons.riwayat + '</span><span>Riwayat</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'izin' ? 'active' : '') + '" data-route="#/siswa/izin"><span class="bottom-nav-icon">' + navIcons.izin + '</span><span>Izin</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'profil' ? 'active' : '') + '" data-route="#/siswa/profil"><span class="bottom-nav-icon">' + navIcons.profil + '</span><span>Profil</span></button>' +
       '</nav>';
 
     container.querySelectorAll('.bottom-nav-item').forEach(function (btn) {

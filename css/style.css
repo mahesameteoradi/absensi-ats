@@ -449,6 +449,44 @@ textarea {
   color: var(--color-text-muted);
 }
 
+/* Password / PIN Input with Eye Toggle */
+.pin-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pin-input-wrap .form-control {
+  padding-right: 46px;
+}
+
+.pin-toggle-btn {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.pin-toggle-btn:hover {
+  color: var(--color-primary);
+  background-color: var(--color-soft);
+}
+
+.pin-toggle-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
 /* Responsive Tables */
 .table-wrap {
   width: 100%;
@@ -600,37 +638,54 @@ textarea {
 
 .bottom-nav {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background-color: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  border-top: 1px solid var(--color-border);
+  bottom: max(10px, env(safe-area-inset-bottom, 10px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px), 560px);
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(199, 220, 220, 0.9);
+  border-radius: 20px;
   display: flex;
-  justify-content: center;
+  justify-content: space-around;
+  align-items: center;
   gap: 6px;
   z-index: 35;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-  box-shadow: 0 -4px 14px rgba(11, 59, 66, 0.06);
+  padding: 6px;
+  box-shadow: 0 10px 28px rgba(11, 59, 66, 0.14);
 }
 
 .bottom-nav-item {
   flex: 1;
-  max-width: 160px;
-  min-height: 48px;
+  min-height: 52px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-size: 0.8rem;
+  gap: 3px;
+  font-size: 0.76rem;
   font-weight: 600;
   color: var(--color-text-muted);
-  border-radius: var(--radius-sm);
-  background: none;
+  border-radius: 14px;
+  background: transparent;
   border: none;
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.bottom-nav-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--transition-fast);
 }
 
 .bottom-nav-item:hover {
@@ -639,13 +694,17 @@ textarea {
 }
 
 .bottom-nav-item:active {
-  transform: scale(0.97);
+  transform: scale(0.95);
 }
 
 .bottom-nav-item.active {
   color: var(--color-white);
-  background-color: var(--color-primary);
-  box-shadow: 0 2px 8px rgba(11, 102, 101, 0.22);
+  background: linear-gradient(135deg, #0D7776 0%, var(--color-primary) 100%);
+  box-shadow: 0 4px 12px rgba(11, 102, 101, 0.28);
+}
+
+.bottom-nav-item.active .bottom-nav-icon {
+  transform: translateY(-1px) scale(1.06);
 }
 
 /* Admin Layout (Sidebar on Laptop/Desktop, Collapsible Drawer on Tablet/Mobile) */
