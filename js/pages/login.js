@@ -45,16 +45,12 @@
       '        <li>Admin: <code>A001</code> (PIN: <code>654321</code>)</li>' +
       '      </ul>' +
       '    </div>' +
-      '    <div class="demo-footer-actions">' +
-      '      <button type="button" id="btn-reset-demo-login" class="btn btn-outline btn-sm">Reset data demo</button>' +
-      '    </div>' +
       '  </section>' +
       '</main>';
 
     var form = document.getElementById('login-form');
     var errorBox = document.getElementById('login-error');
     var submitBtn = document.getElementById('login-submit');
-    var resetBtn = document.getElementById('btn-reset-demo-login');
     app.bindPinToggles(container);
 
     form.addEventListener('submit', async function (e) {
@@ -80,10 +76,6 @@
         submitBtn.disabled = false;
         submitBtn.textContent = 'Masuk';
       }
-    });
-
-    resetBtn.addEventListener('click', function () {
-      app.handleResetDemo();
     });
   }
 

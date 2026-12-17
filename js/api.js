@@ -996,6 +996,45 @@
       return sanitizeUser(newUser);
     },
 
+    async importStudents(rows) {
+      var db = loadDb();
+      var list = Array.isArray(rows) ? rows : [];
+      var existingIds = {};
+      db.users.forEach(function (u) {
+        existingIds[u.id.toUpperCase()] = true;
+      });
+
+      var added = 0;
+      var skipped = 0;
+      list.forEach(function (item) {
+        var id = String(item.id || '').trim().toUpperCase();
+        var name = String(item.name || '').trim();
+        var kelas = String(item.kelas || '').trim() || 'XII Perhotelan A';
+        var pin = String(item.pin || '').trim() || '123456';
+        if (!id || !name || !/^\d{6}$/.test(pin) || existingIds[id]) {
+          skipped++;
+          return;
+        }
+        existingIds[id] = true;
+        db.users.push({
+          id: id,
+          name: name,
+          role: 'siswa',
+          canAdmin: false,
+          pin: pin,
+          initialPin: pin,
+          mustChangePin: true,
+          active: true,
+          boundDeviceId: null,
+          kelas: kelas
+        });
+        added++;
+      });
+
+      if (added > 0) saveDb(db);
+      return { added: added, skipped: skipped };
+    },
+
     async updateUser(payload) {
       var db = loadDb();
       var user = db.users.find(function (u) {
@@ -1296,6 +1335,11 @@
   api.createUser = async function (payload) {
     if (!getBackendUrl()) return localApi.createUser(payload);
     return callRemote('createUser', payload);
+  };
+
+  api.importStudents = async function (rows) {
+    if (!getBackendUrl()) return localApi.importStudents(rows);
+    return callRemote('importStudents', { rows: rows });
   };
 
   api.updateUser = async function (payload) {

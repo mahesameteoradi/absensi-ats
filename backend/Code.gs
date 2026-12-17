@@ -260,6 +260,8 @@ function dispatchAction_(action, p) {
       return handleGetAdminDashboard_();
     case 'createUser':
       return handleCreateUser_(p);
+    case 'importStudents':
+      return handleImportStudents_(p);
     case 'updateUser':
       return handleUpdateUser_(p);
     case 'resetUserPin':
@@ -988,4 +990,32 @@ function handleUpdateSettings_(p) {
   setSettingKey_('batasTerlambat', String(p.batasTerlambat || '08:15'));
   setSettingKey_('jamPulang', String(p.jamPulang || '16:00'));
   return getSettingsMap_();
+}
+
+function handleImportStudents_(p) {
+  var list = Array.isArray(p.rows) ? p.rows : [];
+  var users = readAll_(SHEET_NAMES.USERS);
+  var existingIds = {};
+  users.forEach(function (u) {
+    existingIds[String(u.id).toUpperCase()] = true;
+  });
+
+  var added = 0;
+  var skipped = 0;
+  var toAppend = [];
+  list.forEach(function (item) {
+    var id = String(item.id || '').trim().toUpperCase();
+    var name = String(item.name || '').trim();
+    var kelas = String(item.kelas || '').trim() || 'XII Perhotelan A';
+    var pin = String(item.pin || '').trim() || '123456';
+    if (!id || !name || !/^\d{6}$/.test(pin) || existingIds[id]) {
+      skipped++;
+      return;
+    }
+    existingIds[id] = true;
+    toAppend.push([id, name, 'siswa', false, pin, pin, true, true, '', kelas]);
+    added++;
+  });
+  appendRows_(SHEET_NAMES.USERS, toAppend);
+  return { added: added, skipped: skipped };
 }

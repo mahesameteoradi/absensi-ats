@@ -59,10 +59,14 @@
   }
 
   async function handleResetDemo() {
-    if (!global.confirm('Reset seluruh data demo ke kondisi awal?')) return;
+    if (!currentSession || currentSession.user.role !== 'admin') {
+      showToast('Hanya Admin yang dapat mereset data.', 'error');
+      return;
+    }
+    if (!global.confirm('Reset seluruh data ke kondisi awal?')) return;
     await global.ATS_API.resetDemoData();
     currentSession = null;
-    showToast('Data demo berhasil direset.', 'success');
+    showToast('Data berhasil direset.', 'success');
     global.location.hash = '#/login';
     renderRoute();
   }
@@ -88,7 +92,6 @@
       '      </div>' +
       '    </div>' +
       '    <div class="header-actions">' +
-      '      <button type="button" id="btn-reset-demo" class="btn btn-header">Reset Data</button>' +
       '      <button type="button" id="btn-logout" class="btn btn-header">Keluar</button>' +
       '    </div>' +
       '  </div>' +

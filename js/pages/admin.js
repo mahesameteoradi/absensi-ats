@@ -175,6 +175,214 @@
     });
   }
 
+  function parseCsvText(text) {
+    var lines = String(text || '')
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)
+      .filter(function (l) {
+        return l.trim().length > 0;
+      });
+    if (lines.length < 2) return [];
+    var sep = lines[0].indexOf(';') !== -1 && lines[0].indexOf(',') === -1 ? ';' : ',';
+    var headers = lines[0].split(sep).map(function (h) {
+      return h.trim().replace(/^"|"$/g, '').toLowerCase();
+    });
+    return lines.slice(1).map(function (line) {
+      var cols = line.split(sep).map(function (c) {
+        return c.trim().replace(/^"|"$/g, '');
+      });
+      var obj = {};
+      headers.forEach(function (h, i) {
+        obj[h] = cols[i] || '';
+      });
+      return obj;
+    });
+  }
+
+  function normalizeImportedRows(rawRows) {
+    return rawRows.map(function (r) {
+      var lower = {};
+      Object.keys(r || {}).forEach(function (k) {
+        lower[String(k).trim().toLowerCase()] = r[k];
+      });
+      var id = String(lower.id || lower.nis || lower.kode || '').trim().toUpperCase();
+      var name = String(lower.nama || lower.name || lower['nama lengkap'] || '').trim();
+      var kelas = String(lower.kelas || lower.class || '').trim() || 'XII Perhotelan A';
+      var pin = String(lower.pin || lower['pin awal'] || '123456').trim() || '123456';
+      return { id: id, name: name, kelas: kelas, pin: pin };
+    });
+  }
+
+  function openImportExcelModal(app, existingUsers, onImported) {
+    var backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    var parsedRows = [];
+
+    backdrop.innerHTML =
+      '<div class="modal-card" style="max-width:580px;" role="dialog" aria-modal="true">' +
+      '  <h3 class="card-title" style="margin-top:0;">Import Siswa dari Excel / CSV</h3>' +
+      '  <p class="muted" style="margin-top:0;">Kolom yang didukung: <code>ID</code> (atau <code>NIS</code>), <code>Nama</code>, <code>Kelas</code>, <code>PIN</code> (opsional, default <code>123456</code>).</p>' +
+      '  <div style="margin-bottom:12px;">' +
+      '    <button type="button" id="btn-dl-template" class="btn btn-outline btn-sm">Unduh Template Excel (.xlsx)</button>' +
+      '  </div>' +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="import-file">Pilih File (.xlsx, .xls, .csv)</label>' +
+      '    <input id="import-file" class="form-control" type="file" accept=".xlsx,.xls,.csv" />' +
+      '  </div>' +
+      '  <div id="import-err" class="alert alert-error" style="display:none;"></div>' +
+      '  <div id="import-preview" style="display:none;margin-bottom:14px;">' +
+      '    <p id="import-summary" class="muted" style="margin:0 0 8px;"></p>' +
+      '    <div class="table-wrap" style="max-height:220px;overflow-y:auto;">' +
+      '      <table class="table" style="min-width:400px;">' +
+      '        <thead><tr><th>ID</th><th>Nama</th><th>Kelas</th><th>PIN</th><th>Status</th></tr></thead>' +
+      '        <tbody id="import-preview-body"></tbody>' +
+      '      </table>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div style="display:flex;gap:8px;justify-content:flex-end;">' +
+      '    <button type="button" id="btn-cancel-import" class="btn btn-outline">Batal</button>' +
+      '    <button type="button" id="btn-confirm-import" class="btn btn-primary" disabled>Import Siswa</button>' +
+      '  </div>' +
+      '</div>';
+
+    document.body.appendChild(backdrop);
+
+    function closeModal() {
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    }
+
+    document.getElementById('btn-cancel-import').addEventListener('click', closeModal);
+    backdrop.addEventListener('click', function (e) {
+      if (e.target === backdrop) closeModal();
+    });
+
+    document.getElementById('btn-dl-template').addEventListener('click', function () {
+      var sample = [
+        { ID: '2026006', Nama: 'Fajar Nugroho', Kelas: 'XII Perhotelan A', PIN: '123456' },
+        { ID: '2026007', Nama: 'Gita Savitri', Kelas: 'XII Perhotelan A', PIN: '123456' }
+      ];
+      if (typeof global.XLSX !== 'undefined') {
+        var ws = global.XLSX.utils.json_to_sheet(sample);
+        var wb = global.XLSX.utils.book_new();
+        global.XLSX.utils.book_append_sheet(wb, ws, 'Siswa');
+        global.XLSX.writeFile(wb, 'template-import-siswa-ats.xlsx');
+      } else {
+        var csv = 'ID,Nama,Kelas,PIN\r\n2026006,Fajar Nugroho,XII Perhotelan A,123456\r\n2026007,Gita Savitri,XII Perhotelan A,123456\r\n';
+        var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'template-import-siswa-ats.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    });
+
+    document.getElementById('import-file').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      var errEl = document.getElementById('import-err');
+      var previewEl = document.getElementById('import-preview');
+      var confirmBtn = document.getElementById('btn-confirm-import');
+      errEl.style.display = 'none';
+      previewEl.style.display = 'none';
+      confirmBtn.disabled = true;
+      parsedRows = [];
+
+      if (!file) return;
+
+      var existingMap = {};
+      existingUsers.forEach(function (u) {
+        existingMap[u.id.toUpperCase()] = true;
+      });
+
+      var reader = new FileReader();
+      var isCsv = file.name.toLowerCase().endsWith('.csv');
+
+      reader.onload = function (ev) {
+        try {
+          var rawRows = [];
+          if (isCsv && typeof global.XLSX === 'undefined') {
+            rawRows = parseCsvText(ev.target.result);
+          } else if (typeof global.XLSX !== 'undefined') {
+            var data = new Uint8Array(ev.target.result);
+            var wb = global.XLSX.read(data, { type: 'array' });
+            var firstSheet = wb.SheetNames[0];
+            rawRows = global.XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { defval: '' });
+          } else {
+            throw new Error('Library Excel belum termuat. Gunakan file .csv atau periksa koneksi internet.');
+          }
+
+          parsedRows = normalizeImportedRows(rawRows);
+          if (!parsedRows.length) {
+            throw new Error('File kosong atau format kolom tidak sesuai.');
+          }
+
+          var validCount = 0;
+          var seenInFile = {};
+          var bodyHtml = parsedRows
+            .map(function (r) {
+              var reason = '';
+              if (!r.id || !r.name) reason = 'ID/Nama kosong';
+              else if (!/^\d{6}$/.test(r.pin)) reason = 'PIN bukan 6 angka';
+              else if (existingMap[r.id] || seenInFile[r.id]) reason = 'ID duplikat';
+
+              if (!reason) {
+                seenInFile[r.id] = true;
+                validCount++;
+              }
+              return (
+                '<tr>' +
+                '  <td><code>' + app.escapeHtml(r.id || '-') + '</code></td>' +
+                '  <td>' + app.escapeHtml(r.name || '-') + '</td>' +
+                '  <td>' + app.escapeHtml(r.kelas) + '</td>' +
+                '  <td><code>' + app.escapeHtml(r.pin) + '</code></td>' +
+                '  <td>' +
+                (reason
+                  ? '<span class="badge badge-alpa">' + app.escapeHtml(reason) + '</span>'
+                  : '<span class="badge badge-hadir">Siap</span>') +
+                '  </td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+
+          document.getElementById('import-summary').innerHTML =
+            'Ditemukan <strong>' + parsedRows.length + '</strong> baris · Siap diimpor: <strong>' + validCount + '</strong> siswa.';
+          document.getElementById('import-preview-body').innerHTML = bodyHtml;
+          previewEl.style.display = 'block';
+          confirmBtn.disabled = validCount === 0;
+          confirmBtn.textContent = 'Import ' + validCount + ' Siswa';
+        } catch (err) {
+          errEl.textContent = err.message || 'Gagal membaca file Excel/CSV.';
+          errEl.style.display = 'block';
+        }
+      };
+
+      if (isCsv && typeof global.XLSX === 'undefined') {
+        reader.readAsText(file);
+      } else {
+        reader.readAsArrayBuffer(file);
+      }
+    });
+
+    document.getElementById('btn-confirm-import').addEventListener('click', async function () {
+      var confirmBtn = document.getElementById('btn-confirm-import');
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Mengimpor...';
+      try {
+        var res = await global.ATS_API.importStudents(parsedRows);
+        closeModal();
+        app.showToast('Berhasil import ' + res.added + ' siswa' + (res.skipped ? ' (' + res.skipped + ' dilewati).' : '.'), 'success');
+        await onImported();
+      } catch (err) {
+        var errEl = document.getElementById('import-err');
+        errEl.textContent = err.message || 'Gagal mengimpor siswa.';
+        errEl.style.display = 'block';
+        confirmBtn.disabled = false;
+      }
+    });
+  }
+
   // A2 & A3: Kelola Pengguna, Reset PIN, Reset Ikatan HP
   function renderPengguna(contentEl, app, session, data, refresh) {
     var rows = data.users
@@ -208,7 +416,10 @@
       '<div class="card">' +
       '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
       '    <h2 class="card-title" style="margin:0;">Kelola Siswa &amp; Guru</h2>' +
-      '    <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Akun</button>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '      <button type="button" id="btn-import-excel" class="btn btn-outline btn-sm">Import Excel</button>' +
+      '      <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Akun</button>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="table-wrap">' +
       '    <table class="table">' +
@@ -220,6 +431,10 @@
 
     document.getElementById('btn-add-user').addEventListener('click', function () {
       openUserModal(app, null, refresh);
+    });
+
+    document.getElementById('btn-import-excel').addEventListener('click', function () {
+      openImportExcelModal(app, data.users, refresh);
     });
 
     contentEl.querySelectorAll('.btn-edit-user').forEach(function (btn) {
