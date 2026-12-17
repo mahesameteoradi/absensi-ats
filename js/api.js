@@ -1,0 +1,1332 @@
+/**
+ * Lapisan akses data (semua fungsi async, disimpan di localStorage).
+ * Dirancang agar mudah diganti dengan pemanggilan Google Apps Script di tahap berikutnya.
+ */
+(function (global) {
+  'use strict';
+
+  var DB_KEY = 'ats_demo_db_v1';
+  var SESSION_KEY = 'ats_demo_session_v1';
+  var DEVICE_KEY = 'ats_demo_device_id_v1';
+  var GAS_URL_KEY = 'ats_gas_webapp_url_v1';
+
+  function getBackendUrl() {
+    var saved = localStorage.getItem(GAS_URL_KEY);
+    if (saved && saved.trim()) return saved.trim();
+    if (global.ATS_CONFIG && global.ATS_CONFIG.GAS_WEBAPP_URL) {
+      return String(global.ATS_CONFIG.GAS_WEBAPP_URL).trim();
+    }
+    return '';
+  }
+
+  async function callRemote(action, payload) {
+    var url = getBackendUrl();
+    if (!url) throw new Error('URL Backend Google Apps Script belum diatur.');
+    var res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: action, payload: payload || {} })
+    });
+    if (!res.ok) {
+      throw new Error('Gagal menghubungi server (' + res.status + ').');
+    }
+    var json = await res.json();
+    if (!json || !json.ok) {
+      throw new Error((json && json.error) || 'Terjadi kesalahan pada backend.');
+    }
+    return json.data;
+  }
+
+  function getDeviceId() {
+    var devId = localStorage.getItem(DEVICE_KEY);
+    if (!devId) {
+      devId = 'HP-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+      localStorage.setItem(DEVICE_KEY, devId);
+    }
+    return devId;
+  }
+
+  function loadDb() {
+    var raw = localStorage.getItem(DB_KEY);
+    if (!raw) {
+      var initial = global.ATS_DATA.buildInitialData();
+      localStorage.setItem(DB_KEY, JSON.stringify(initial));
+      return initial;
+    }
+    try {
+      var parsed = JSON.parse(raw);
+      // Pastikan akun Admin terpisah (A001) tersedia jika DB berasal dari versi sebelumnya
+      if (parsed && Array.isArray(parsed.users)) {
+        var changed = false;
+        var hasAdmin = parsed.users.some(function (u) {
+          return u.id === 'A001';
+        });
+        if (!hasAdmin) {
+          parsed.users.push({
+            id: 'A001',
+            name: 'Siti Rahmawati',
+            role: 'admin',
+            canAdmin: true,
+            pin: '654321',
+            initialPin: '654321',
+            mustChangePin: false,
+            active: true,
+            boundDeviceId: null,
+            kelas: 'Tata Usaha / Admin'
+          });
+          changed = true;
+        }
+        var guruUser = parsed.users.find(function (u) {
+          return u.id === 'G001';
+        });
+        if (guruUser && guruUser.canAdmin) {
+          guruUser.canAdmin = false;
+          changed = true;
+        }
+        if (changed) {
+          localStorage.setItem(DB_KEY, JSON.stringify(parsed));
+        }
+      }
+      return parsed;
+    } catch (e) {
+      var reset = global.ATS_DATA.buildInitialData();
+      localStorage.setItem(DB_KEY, JSON.stringify(reset));
+      return reset;
+    }
+  }
+
+  function saveDb(db) {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+  }
+
+  function sanitizeUser(user) {
+    if (!user) return null;
+    return {
+      id: user.id,
+      name: user.name,
+      role: user.role,
+      canAdmin: Boolean(user.canAdmin),
+      mustChangePin: Boolean(user.mustChangePin),
+      active: Boolean(user.active),
+      boundDeviceId: user.boundDeviceId || null,
+      kelas: user.kelas || ''
+    };
+  }
+
+  var api = {
+    async init() {
+      loadDb();
+      getDeviceId();
+      return true;
+    },
+
+    async resetDemoData() {
+      var fresh = global.ATS_DATA.buildInitialData();
+      saveDb(fresh);
+      localStorage.removeItem(SESSION_KEY);
+      return true;
+    },
+
+    async getDeviceId() {
+      return getDeviceId();
+    },
+
+    async getCurrentSession() {
+      var raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      try {
+        var session = JSON.parse(raw);
+        if (getBackendUrl() && session.user) {
+          return {
+            user: sanitizeUser(session.user),
+            activeViewRole: session.activeViewRole || session.user.role
+          };
+        }
+        var db = loadDb();
+        var user = db.users.find(function (u) {
+          return u.id === session.userId;
+        });
+        if (!user || !user.active) {
+          localStorage.removeItem(SESSION_KEY);
+          return null;
+        }
+        return {
+          user: sanitizeUser(user),
+          activeViewRole: session.activeViewRole || user.role
+        };
+      } catch (e) {
+        localStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+    },
+
+    async setActiveViewRole(viewRole) {
+      var raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      var session = JSON.parse(raw);
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id === session.userId;
+      });
+      if (!user) return null;
+      if (viewRole === 'admin' && !user.canAdmin) {
+        throw new Error('Akun ini tidak memiliki akses Admin.');
+      }
+      session.activeViewRole = viewRole;
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      return {
+        user: sanitizeUser(user),
+        activeViewRole: viewRole
+      };
+    },
+
+    async login(idInput, pinInput) {
+      var id = String(idInput || '').trim().toUpperCase();
+      var pin = String(pinInput || '').trim();
+
+      if (!id || !pin) {
+        throw new Error('ID dan PIN wajib diisi.');
+      }
+
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id.toUpperCase() === id;
+      });
+
+      if (!user) {
+        throw new Error('ID tidak ditemukan. Periksa kembali ID Anda.');
+      }
+
+      if (!user.active) {
+        throw new Error('Akun Anda sedang dinonaktifkan. Hubungi Admin.');
+      }
+
+      if (user.pin !== pin) {
+        throw new Error('PIN salah. Silakan coba lagi.');
+      }
+
+      // L4: Simulasi ikat HP saat login pertama untuk siswa
+      var currentDeviceId = getDeviceId();
+      if (user.role === 'siswa') {
+        if (!user.boundDeviceId) {
+          user.boundDeviceId = currentDeviceId;
+          saveDb(db);
+        } else if (user.boundDeviceId !== currentDeviceId) {
+          throw new Error(
+            'Akun ini terikat ke perangkat lain (' +
+              user.boundDeviceId +
+              '). Minta Admin untuk reset ikatan HP.'
+          );
+        }
+      }
+
+      var sessionData = {
+        userId: user.id,
+        activeViewRole: user.role
+      };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(sessionData));
+
+      return {
+        user: sanitizeUser(user),
+        activeViewRole: user.role
+      };
+    },
+
+    async logout() {
+      localStorage.removeItem(SESSION_KEY);
+      return true;
+    },
+
+    async changePin(userId, oldPin, newPin) {
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id === userId;
+      });
+      if (!user) {
+        throw new Error('Akun tidak ditemukan.');
+      }
+
+      if (String(oldPin || '').trim() !== user.pin) {
+        throw new Error('PIN lama tidak sesuai.');
+      }
+
+      var cleanNew = String(newPin || '').trim();
+      if (!/^\d{6}$/.test(cleanNew)) {
+        throw new Error('PIN baru harus terdiri dari tepat 6 angka.');
+      }
+
+      if (cleanNew === user.pin) {
+        throw new Error('PIN baru harus berbeda dari PIN sebelumnya.');
+      }
+
+      if (user.initialPin && cleanNew === user.initialPin) {
+        throw new Error('PIN baru tidak boleh sama dengan PIN awal.');
+      }
+
+      user.pin = cleanNew;
+      user.mustChangePin = false;
+      saveDb(db);
+
+      return sanitizeUser(user);
+    },
+
+    async getSettings() {
+      var db = loadDb();
+      return Object.assign({}, db.settings);
+    },
+
+    calculateDistanceMeter(lat1, lng1, lat2, lng2) {
+      var R = 6371000;
+      var toRad = function (deg) {
+        return (deg * Math.PI) / 180;
+      };
+      var dLat = toRad(lat2 - lat1);
+      var dLng = toRad(lng2 - lng1);
+      var a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) *
+          Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) *
+          Math.sin(dLng / 2);
+      var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return Math.round(R * c);
+    },
+
+    async getStudentDashboardData(userId) {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+      var monthPrefix = todayDate.slice(0, 7);
+
+      var todaySession = null;
+      if (db.activeSession && db.activeSession.date === todayDate) {
+        todaySession = db.activeSession;
+      } else {
+        todaySession =
+          db.sessions.find(function (s) {
+            return s.date === todayDate;
+          }) || null;
+      }
+
+      var userHistory = db.attendance
+        .filter(function (a) {
+          return a.userId === userId;
+        })
+        .sort(function (a, b) {
+          return a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+        });
+
+      var todayRecord =
+        userHistory.find(function (a) {
+          return a.date === todayDate;
+        }) || null;
+
+      var monthRecords = userHistory.filter(function (a) {
+        return a.date && a.date.indexOf(monthPrefix) === 0;
+      });
+
+      var counts = {
+        Hadir: 0,
+        Terlambat: 0,
+        Izin: 0,
+        Sakit: 0,
+        Alpa: 0
+      };
+      monthRecords.forEach(function (r) {
+        if (counts.hasOwnProperty(r.status)) {
+          counts[r.status]++;
+        }
+      });
+
+      var monthSessionCount = db.sessions.filter(function (s) {
+        return s.date && s.date.indexOf(monthPrefix) === 0;
+      }).length;
+      if (
+        db.activeSession &&
+        db.activeSession.date.indexOf(monthPrefix) === 0 &&
+        !db.sessions.some(function (s) {
+          return s.id === db.activeSession.id;
+        })
+      ) {
+        monthSessionCount++;
+      }
+
+      var totalForPct = Math.max(monthSessionCount, monthRecords.length);
+      var percentage =
+        totalForPct > 0
+          ? Math.round(((counts.Hadir + counts.Terlambat) / totalForPct) * 100)
+          : 0;
+
+      var leaveRequests = db.leaveRequests
+        .filter(function (lr) {
+          return lr.userId === userId;
+        })
+        .sort(function (a, b) {
+          return a.createdAt < b.createdAt ? 1 : -1;
+        });
+
+      return {
+        settings: Object.assign({}, db.settings),
+        todayDate: todayDate,
+        todaySession: todaySession,
+        todayRecord: todayRecord,
+        monthSummary: {
+          counts: counts,
+          totalSessions: totalForPct,
+          percentage: percentage
+        },
+        history: userHistory,
+        leaveRequests: leaveRequests,
+        deviceId: getDeviceId()
+      };
+    },
+
+    async submitStudentAttendance(payload) {
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id === payload.userId;
+      });
+      if (!user || !user.active) {
+        throw new Error('Akun tidak aktif atau tidak ditemukan.');
+      }
+
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+      var now = new Date();
+      var timeStr =
+        String(now.getHours()).padStart(2, '0') +
+        ':' +
+        String(now.getMinutes()).padStart(2, '0');
+      var settings = db.settings;
+      var demo = payload.demoOutcome || '';
+
+      // Mode Demo: skenario gagal yang dipaksakan
+      if (demo === 'di_luar_lokasi') {
+        var outDist = Number(settings.radiusMeter || 100) + 145;
+        throw new Error(
+          '[Mode Demo] Di luar lokasi sekolah. Jarak Anda ' +
+            outDist +
+            ' m (maksimal ' +
+            settings.radiusMeter +
+            ' m).'
+        );
+      }
+
+      if (demo === 'qr_kedaluwarsa') {
+        throw new Error(
+          '[Mode Demo] Kode QR sudah kedaluwarsa (lebih dari 30 detik). Pindai QR terbaru di layar Guru.'
+        );
+      }
+
+      if (demo === 'sudah_absen') {
+        throw new Error(
+          '[Mode Demo] Anda sudah melakukan Absen Masuk pada sesi hari ini.'
+        );
+      }
+
+      // Mode Demo berhasil / terlambat: pastikan ada sesi terbuka untuk hari ini
+      if (demo === 'berhasil' || demo === 'terlambat') {
+        if (!db.activeSession || db.activeSession.date !== todayDate || db.activeSession.status !== 'open') {
+          db.activeSession = {
+            id: 'SES-' + todayDate,
+            date: todayDate,
+            openedBy: 'G001',
+            openedAt: todayDate + 'T07:45:00',
+            closedAt: null,
+            status: 'open'
+          };
+        }
+      }
+
+      // Validasi sesi terbuka
+      if (
+        !db.activeSession ||
+        db.activeSession.date !== todayDate ||
+        db.activeSession.status !== 'open'
+      ) {
+        throw new Error('Sesi absensi hari ini belum dibuka oleh Guru.');
+      }
+
+      // Validasi HP terikat (L4)
+      var currentDeviceId = getDeviceId();
+      if (user.boundDeviceId && user.boundDeviceId !== currentDeviceId) {
+        throw new Error(
+          'Perangkat tidak cocok dengan HP terikat (' + user.boundDeviceId + ').'
+        );
+      }
+
+      // Validasi QR & Lokasi untuk absensi non-demo
+      var distanceMeter = 18;
+      if (!demo) {
+        if (!payload.qrPayload) {
+          throw new Error('Silakan pindai QR terlebih dahulu (atau gunakan Simulasi pindai QR).');
+        }
+        if (payload.qrPayload !== 'SIMULASI_QR_VALID') {
+          if (
+            !db.qrToken ||
+            db.qrToken.code !== payload.qrPayload ||
+            Date.now() > db.qrToken.expiresAt
+          ) {
+            throw new Error(
+              'QR tidak valid atau sudah kedaluwarsa. Pindai QR terbaru di layar Guru.'
+            );
+          }
+        }
+
+        if (typeof payload.lat !== 'number' || typeof payload.lng !== 'number') {
+          throw new Error('Lokasi GPS tidak tersedia.');
+        }
+
+        distanceMeter = this.calculateDistanceMeter(
+          payload.lat,
+          payload.lng,
+          settings.schoolLat,
+          settings.schoolLng
+        );
+
+        if (distanceMeter > settings.radiusMeter) {
+          throw new Error(
+            'Anda berada di luar radius sekolah (' +
+              distanceMeter +
+              ' m > ' +
+              settings.radiusMeter +
+              ' m).'
+          );
+        }
+      }
+
+      var existingIdx = db.attendance.findIndex(function (a) {
+        return a.userId === user.id && a.date === todayDate;
+      });
+
+      if (payload.action === 'masuk') {
+        if (existingIdx !== -1 && db.attendance[existingIdx].checkInTime && !demo) {
+          throw new Error('Anda sudah melakukan Absen Masuk pada sesi ini.');
+        }
+
+        var status = 'Hadir';
+        var recordedTime = timeStr;
+        if (demo === 'terlambat') {
+          status = 'Terlambat';
+          recordedTime = '08:25';
+        } else if (demo === 'berhasil') {
+          status = 'Hadir';
+          recordedTime = '07:55';
+        } else if (timeStr > settings.batasTerlambat) {
+          status = 'Terlambat';
+        }
+
+        var record = {
+          id: 'ATT-' + todayDate + '-' + user.id,
+          sessionId: db.activeSession.id,
+          date: todayDate,
+          userId: user.id,
+          status: status,
+          checkInTime: recordedTime,
+          checkOutTime: existingIdx !== -1 ? db.attendance[existingIdx].checkOutTime : null,
+          distanceMeter: distanceMeter,
+          note: demo ? 'Dicatat via Mode Demo (' + demo + ')' : ''
+        };
+
+        if (existingIdx !== -1) {
+          db.attendance[existingIdx] = record;
+        } else {
+          db.attendance.push(record);
+        }
+        saveDb(db);
+        return {
+          message: 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
+          record: record,
+          distanceMeter: distanceMeter
+        };
+      }
+
+      if (payload.action === 'pulang') {
+        if (existingIdx === -1 || !db.attendance[existingIdx].checkInTime) {
+          throw new Error('Absen Pulang hanya bisa dilakukan setelah Absen Masuk.');
+        }
+        if (db.attendance[existingIdx].checkOutTime && !demo) {
+          throw new Error('Anda sudah melakukan Absen Pulang pada sesi ini.');
+        }
+        db.attendance[existingIdx].checkOutTime = demo === 'berhasil' ? '16:05' : timeStr;
+        saveDb(db);
+        return {
+          message: 'Absen Pulang berhasil dicatat pada ' + db.attendance[existingIdx].checkOutTime + '.',
+          record: db.attendance[existingIdx],
+          distanceMeter: distanceMeter
+        };
+      }
+
+      throw new Error('Aksi absensi tidak dikenal.');
+    },
+
+    async submitLeaveRequest(payload) {
+      var db = loadDb();
+      var date = String(payload.date || '').trim();
+      var type = payload.type === 'Sakit' ? 'Sakit' : 'Izin';
+      var reason = String(payload.reason || '').trim();
+
+      if (!date) {
+        throw new Error('Tanggal izin/sakit wajib diisi.');
+      }
+      if (!reason) {
+        throw new Error('Alasan wajib diisi.');
+      }
+
+      var newReq = {
+        id: 'IZN-' + Date.now().toString().slice(-6),
+        userId: payload.userId,
+        date: date,
+        type: type,
+        reason: reason,
+        proofName: payload.proofName || '',
+        proofDataUrl: payload.proofDataUrl || '',
+        status: 'Menunggu',
+        createdAt: new Date().toISOString(),
+        reviewedBy: null,
+        reviewedAt: null
+      };
+
+      db.leaveRequests.unshift(newReq);
+      saveDb(db);
+      return newReq;
+    },
+
+    async getTeacherDashboardData(teacherId) {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+
+      var todaySession = null;
+      if (db.activeSession && db.activeSession.date === todayDate) {
+        todaySession = db.activeSession;
+      } else {
+        todaySession =
+          db.sessions.find(function (s) {
+            return s.date === todayDate;
+          }) || null;
+      }
+
+      var teacherRecord =
+        db.attendance.find(function (a) {
+          return a.userId === teacherId && a.date === todayDate;
+        }) || null;
+
+      var students = db.users
+        .filter(function (u) {
+          return u.role === 'siswa' && u.active;
+        })
+        .map(function (s) {
+          var att =
+            db.attendance.find(function (a) {
+              return a.userId === s.id && a.date === todayDate;
+            }) || null;
+          return {
+            id: s.id,
+            name: s.name,
+            kelas: s.kelas,
+            attendance: att
+          };
+        });
+
+      var sessionHistory = db.sessions
+        .slice()
+        .sort(function (a, b) {
+          return a.date < b.date ? 1 : -1;
+        })
+        .map(function (ses) {
+          var recs = db.attendance.filter(function (a) {
+            return a.date === ses.date && a.userId !== teacherId;
+          });
+          var summary = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+          recs.forEach(function (r) {
+            if (summary.hasOwnProperty(r.status)) summary[r.status]++;
+          });
+          return Object.assign({}, ses, { summary: summary });
+        });
+
+      return {
+        settings: Object.assign({}, db.settings),
+        todayDate: todayDate,
+        todaySession: todaySession,
+        teacherRecord: teacherRecord,
+        students: students,
+        sessionHistory: sessionHistory,
+        qrToken: db.qrToken || null
+      };
+    },
+
+    async teacherCheckInOut(payload) {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+      var now = new Date();
+      var timeStr =
+        String(now.getHours()).padStart(2, '0') +
+        ':' +
+        String(now.getMinutes()).padStart(2, '0');
+      var settings = db.settings;
+
+      if (typeof payload.lat !== 'number' || typeof payload.lng !== 'number') {
+        throw new Error('Lokasi GPS tidak tersedia.');
+      }
+
+      var dist = this.calculateDistanceMeter(
+        payload.lat,
+        payload.lng,
+        settings.schoolLat,
+        settings.schoolLng
+      );
+
+      var idx = db.attendance.findIndex(function (a) {
+        return a.userId === payload.teacherId && a.date === todayDate;
+      });
+
+      if (payload.action === 'masuk') {
+        if (idx !== -1 && db.attendance[idx].checkInTime) {
+          throw new Error('Anda sudah Absen Masuk hari ini.');
+        }
+        var status = timeStr > settings.batasTerlambat ? 'Terlambat' : 'Hadir';
+        var rec = {
+          id: 'ATT-' + todayDate + '-' + payload.teacherId,
+          sessionId: db.activeSession ? db.activeSession.id : 'SES-' + todayDate,
+          date: todayDate,
+          userId: payload.teacherId,
+          status: status,
+          checkInTime: timeStr,
+          checkOutTime: null,
+          distanceMeter: dist,
+          note: ''
+        };
+        if (idx !== -1) db.attendance[idx] = rec;
+        else db.attendance.push(rec);
+        saveDb(db);
+        return {
+          message: 'Absen Masuk guru tercatat (' + status + '). Jarak: ' + dist + ' m.',
+          record: rec
+        };
+      }
+
+      if (payload.action === 'pulang') {
+        if (idx === -1 || !db.attendance[idx].checkInTime) {
+          throw new Error('Absen Pulang hanya bisa setelah Absen Masuk.');
+        }
+        if (db.attendance[idx].checkOutTime) {
+          throw new Error('Anda sudah Absen Pulang hari ini.');
+        }
+        db.attendance[idx].checkOutTime = timeStr;
+        saveDb(db);
+        return {
+          message: 'Absen Pulang guru tercatat pukul ' + timeStr + '.',
+          record: db.attendance[idx]
+        };
+      }
+
+      throw new Error('Aksi tidak valid.');
+    },
+
+    async openSession(teacherId) {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+      var existingClosed = db.sessions.find(function (s) {
+        return s.date === todayDate && s.status === 'closed';
+      });
+      if (existingClosed) {
+        throw new Error('Sesi hari ini sudah ditutup dan tidak dapat dibuka ulang.');
+      }
+      if (db.activeSession && db.activeSession.date === todayDate && db.activeSession.status === 'open') {
+        return db.activeSession;
+      }
+
+      var newSession = {
+        id: 'SES-' + todayDate,
+        date: todayDate,
+        openedBy: teacherId,
+        openedAt: new Date().toISOString(),
+        closedAt: null,
+        status: 'open'
+      };
+      db.activeSession = newSession;
+      db.qrToken = {
+        code: 'ATS-' + todayDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+        expiresAt: Date.now() + 30000
+      };
+      saveDb(db);
+      return newSession;
+    },
+
+    async rotateQrToken(teacherId) {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+      if (!db.activeSession || db.activeSession.date !== todayDate || db.activeSession.status !== 'open') {
+        throw new Error('Buka sesi terlebih dahulu sebelum menampilkan QR.');
+      }
+      var token = {
+        code: 'ATS-' + todayDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+        expiresAt: Date.now() + 30000
+      };
+      db.qrToken = token;
+      saveDb(db);
+      return token;
+    },
+
+    async correctStudentStatus(payload) {
+      var db = loadDb();
+      var reason = String(payload.reason || '').trim();
+      if (!reason) {
+        throw new Error('Alasan koreksi wajib diisi.');
+      }
+      var allowed = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa'];
+      if (allowed.indexOf(payload.newStatus) === -1) {
+        throw new Error('Status tidak valid.');
+      }
+
+      var teacher = db.users.find(function (u) {
+        return u.id === payload.teacherId;
+      });
+
+      var idx = db.attendance.findIndex(function (a) {
+        return a.userId === payload.studentId && a.date === payload.date;
+      });
+
+      var oldStatus = idx !== -1 ? db.attendance[idx].status : 'Belum Absen';
+      if (idx !== -1) {
+        db.attendance[idx].status = payload.newStatus;
+        db.attendance[idx].note = 'Koreksi: ' + reason;
+      } else {
+        db.attendance.push({
+          id: 'ATT-' + payload.date + '-' + payload.studentId,
+          sessionId: 'SES-' + payload.date,
+          date: payload.date,
+          userId: payload.studentId,
+          status: payload.newStatus,
+          checkInTime: null,
+          checkOutTime: null,
+          distanceMeter: null,
+          note: 'Koreksi: ' + reason
+        });
+      }
+
+      db.correctionLogs.unshift({
+        id: 'COR-' + Date.now().toString().slice(-6),
+        changedBy: teacher ? teacher.name + ' (' + teacher.id + ')' : payload.teacherId,
+        changedAt: new Date().toISOString(),
+        studentId: payload.studentId,
+        date: payload.date,
+        oldValue: oldStatus,
+        newValue: payload.newStatus,
+        reason: reason
+      });
+
+      saveDb(db);
+      return true;
+    },
+
+    async closeSession(teacherId) {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+      if (!db.activeSession || db.activeSession.date !== todayDate || db.activeSession.status !== 'open') {
+        throw new Error('Tidak ada sesi aktif yang bisa ditutup.');
+      }
+
+      var activeStudents = db.users.filter(function (u) {
+        return u.role === 'siswa' && u.active;
+      });
+
+      var alpaCount = 0;
+      activeStudents.forEach(function (stu) {
+        var hasAtt = db.attendance.some(function (a) {
+          return a.userId === stu.id && a.date === todayDate;
+        });
+        if (!hasAtt) {
+          var approvedLeave = db.leaveRequests.find(function (lr) {
+            return lr.userId === stu.id && lr.date === todayDate && lr.status === 'Disetujui';
+          });
+          var finalStatus = approvedLeave ? approvedLeave.type : 'Alpa';
+          if (finalStatus === 'Alpa') alpaCount++;
+          db.attendance.push({
+            id: 'ATT-' + todayDate + '-' + stu.id,
+            sessionId: db.activeSession.id,
+            date: todayDate,
+            userId: stu.id,
+            status: finalStatus,
+            checkInTime: null,
+            checkOutTime: null,
+            distanceMeter: null,
+            note: approvedLeave ? 'Otomatis dari izin disetujui' : 'Otomatis Alpa saat tutup sesi'
+          });
+        }
+      });
+
+      var closedSession = Object.assign({}, db.activeSession, {
+        status: 'closed',
+        closedAt: new Date().toISOString(),
+        closedBy: teacherId
+      });
+
+      db.sessions = db.sessions.filter(function (s) {
+        return s.id !== closedSession.id;
+      });
+      db.sessions.push(closedSession);
+      db.activeSession = null;
+      db.qrToken = null;
+      saveDb(db);
+
+      return {
+        session: closedSession,
+        alpaCount: alpaCount
+      };
+    },
+
+    async getAdminDashboardData() {
+      var db = loadDb();
+      var todayDate = global.ATS_DATA.formatDateISO(new Date());
+
+      var todaySession = null;
+      if (db.activeSession && db.activeSession.date === todayDate) {
+        todaySession = db.activeSession;
+      } else {
+        todaySession =
+          db.sessions.find(function (s) {
+            return s.date === todayDate;
+          }) || null;
+      }
+
+      var activeStudents = db.users.filter(function (u) {
+        return u.role === 'siswa' && u.active;
+      });
+
+      var todayRecords = db.attendance.filter(function (a) {
+        return a.date === todayDate;
+      });
+
+      var counts = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+      activeStudents.forEach(function (stu) {
+        var rec = todayRecords.find(function (r) {
+          return r.userId === stu.id;
+        });
+        if (rec && counts.hasOwnProperty(rec.status)) {
+          counts[rec.status]++;
+        }
+      });
+
+      var pendingLeavesCount = db.leaveRequests.filter(function (lr) {
+        return lr.status === 'Menunggu';
+      }).length;
+
+      var users = db.users.map(sanitizeUser);
+      var userMap = {};
+      db.users.forEach(function (u) {
+        userMap[u.id] = u;
+      });
+
+      var attendanceList = db.attendance
+        .slice()
+        .sort(function (a, b) {
+          return a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+        })
+        .map(function (a) {
+          var u = userMap[a.userId];
+          return Object.assign({}, a, {
+            userName: u ? u.name : a.userId,
+            userRole: u ? u.role : '-'
+          });
+        });
+
+      var leaveRequests = db.leaveRequests
+        .slice()
+        .sort(function (a, b) {
+          return a.createdAt < b.createdAt ? 1 : -1;
+        })
+        .map(function (lr) {
+          var u = userMap[lr.userId];
+          return Object.assign({}, lr, {
+            userName: u ? u.name : lr.userId,
+            userKelas: u ? u.kelas : ''
+          });
+        });
+
+      return {
+        todayDate: todayDate,
+        todaySession: todaySession,
+        totalActiveStudents: activeStudents.length,
+        todayCounts: counts,
+        pendingLeavesCount: pendingLeavesCount,
+        users: users,
+        attendanceList: attendanceList,
+        leaveRequests: leaveRequests,
+        correctionLogs: db.correctionLogs.slice(),
+        settings: Object.assign({}, db.settings)
+      };
+    },
+
+    async createUser(payload) {
+      var db = loadDb();
+      var id = String(payload.id || '').trim().toUpperCase();
+      var name = String(payload.name || '').trim();
+      var role = payload.role === 'guru' ? 'guru' : payload.role === 'admin' ? 'admin' : 'siswa';
+      var kelas = String(payload.kelas || '').trim();
+      var pin = String(payload.pin || '').trim() || (role === 'siswa' ? '123456' : '654321');
+
+      if (!id || !name) {
+        throw new Error('ID dan Nama wajib diisi.');
+      }
+      if (!/^\d{6}$/.test(pin)) {
+        throw new Error('PIN awal harus terdiri dari 6 angka.');
+      }
+      if (
+        db.users.some(function (u) {
+          return u.id.toUpperCase() === id;
+        })
+      ) {
+        throw new Error('ID ' + id + ' sudah terdaftar.');
+      }
+
+      var newUser = {
+        id: id,
+        name: name,
+        role: role,
+        canAdmin: role === 'admin',
+        pin: pin,
+        initialPin: pin,
+        mustChangePin: role === 'siswa',
+        active: true,
+        boundDeviceId: null,
+        kelas: kelas || (role === 'siswa' ? 'XII Perhotelan A' : 'Pengampu')
+      };
+
+      db.users.push(newUser);
+      saveDb(db);
+      return sanitizeUser(newUser);
+    },
+
+    async updateUser(payload) {
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id === payload.id;
+      });
+      if (!user) {
+        throw new Error('Pengguna tidak ditemukan.');
+      }
+      if (payload.name !== undefined) {
+        var cleanName = String(payload.name).trim();
+        if (!cleanName) throw new Error('Nama tidak boleh kosong.');
+        user.name = cleanName;
+      }
+      if (payload.kelas !== undefined) {
+        user.kelas = String(payload.kelas).trim();
+      }
+      if (payload.role !== undefined && ['siswa', 'guru', 'admin'].indexOf(payload.role) !== -1) {
+        user.role = payload.role;
+        user.canAdmin = payload.role === 'admin';
+      }
+      if (typeof payload.active === 'boolean') {
+        user.active = payload.active;
+      }
+      saveDb(db);
+      return sanitizeUser(user);
+    },
+
+    async resetUserPin(userId) {
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id === userId;
+      });
+      if (!user) throw new Error('Pengguna tidak ditemukan.');
+      var defaultPin = user.role === 'siswa' ? '123456' : '654321';
+      user.pin = defaultPin;
+      user.initialPin = defaultPin;
+      user.mustChangePin = user.role === 'siswa';
+      saveDb(db);
+      return defaultPin;
+    },
+
+    async resetUserDevice(userId) {
+      var db = loadDb();
+      var user = db.users.find(function (u) {
+        return u.id === userId;
+      });
+      if (!user) throw new Error('Pengguna tidak ditemukan.');
+      user.boundDeviceId = null;
+      saveDb(db);
+      return true;
+    },
+
+    async reviewLeaveRequest(payload) {
+      var db = loadDb();
+      var req = db.leaveRequests.find(function (lr) {
+        return lr.id === payload.requestId;
+      });
+      if (!req) throw new Error('Pengajuan izin tidak ditemukan.');
+      if (payload.status !== 'Disetujui' && payload.status !== 'Ditolak') {
+        throw new Error('Status persetujuan tidak valid.');
+      }
+
+      req.status = payload.status;
+      req.reviewedBy = payload.reviewerId;
+      req.reviewedAt = new Date().toISOString();
+
+      // Jika disetujui, catat ke absensi tanggal tersebut bila belum ada
+      if (payload.status === 'Disetujui') {
+        var idx = db.attendance.findIndex(function (a) {
+          return a.userId === req.userId && a.date === req.date;
+        });
+        if (idx === -1) {
+          db.attendance.push({
+            id: 'ATT-' + req.date + '-' + req.userId,
+            sessionId: 'SES-' + req.date,
+            date: req.date,
+            userId: req.userId,
+            status: req.type,
+            checkInTime: null,
+            checkOutTime: null,
+            distanceMeter: null,
+            note: 'Izin disetujui: ' + req.reason
+          });
+        }
+      }
+
+      saveDb(db);
+      return req;
+    },
+
+    async getRecap(filters) {
+      var db = loadDb();
+      var startDate = filters.startDate || '';
+      var endDate = filters.endDate || '';
+      var targetUserId = filters.userId || 'ALL';
+
+      var targetUsers = db.users.filter(function (u) {
+        if (u.role !== 'siswa') return false;
+        if (targetUserId !== 'ALL') return u.id === targetUserId;
+        return true;
+      });
+
+      var filteredSessions = db.sessions.filter(function (s) {
+        if (startDate && s.date < startDate) return false;
+        if (endDate && s.date > endDate) return false;
+        return true;
+      });
+
+      var totalSessions = filteredSessions.length;
+
+      var rows = targetUsers.map(function (u) {
+        var recs = db.attendance.filter(function (a) {
+          if (a.userId !== u.id) return false;
+          if (startDate && a.date < startDate) return false;
+          if (endDate && a.date > endDate) return false;
+          return true;
+        });
+        var c = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+        recs.forEach(function (r) {
+          if (c.hasOwnProperty(r.status)) c[r.status]++;
+        });
+        var denom = Math.max(totalSessions, recs.length);
+        var pct = denom > 0 ? Math.round(((c.Hadir + c.Terlambat) / denom) * 100) : 0;
+        return {
+          id: u.id,
+          name: u.name,
+          kelas: u.kelas,
+          Hadir: c.Hadir,
+          Terlambat: c.Terlambat,
+          Izin: c.Izin,
+          Sakit: c.Sakit,
+          Alpa: c.Alpa,
+          totalSessions: denom,
+          percentage: pct
+        };
+      });
+
+      return {
+        rows: rows,
+        totalSessions: totalSessions
+      };
+    },
+
+    async updateSettings(newSettings) {
+      var db = loadDb();
+      var lat = Number(newSettings.schoolLat);
+      var lng = Number(newSettings.schoolLng);
+      var radius = Number(newSettings.radiusMeter);
+
+      if (isNaN(lat) || isNaN(lng)) {
+        throw new Error('Koordinat sekolah tidak valid.');
+      }
+      if (isNaN(radius) || radius < 10) {
+        throw new Error('Radius minimal 10 meter.');
+      }
+
+      db.settings = {
+        schoolName: db.settings.schoolName || 'Akatsuki Tourism School',
+        schoolLat: Number(lat.toFixed(6)),
+        schoolLng: Number(lng.toFixed(6)),
+        radiusMeter: Math.round(radius),
+        jamMasuk: String(newSettings.jamMasuk || '08:00'),
+        batasTerlambat: String(newSettings.batasTerlambat || '08:15'),
+        jamPulang: String(newSettings.jamPulang || '16:00')
+      };
+      saveDb(db);
+      return Object.assign({}, db.settings);
+    },
+
+    getBackendUrl() {
+      return getBackendUrl();
+    },
+
+    async setBackendUrl(url) {
+      var clean = String(url || '').trim();
+      if (clean) {
+        localStorage.setItem(GAS_URL_KEY, clean);
+      } else {
+        localStorage.removeItem(GAS_URL_KEY);
+      }
+      return clean;
+    },
+
+    async testBackendConnection(urlOverride) {
+      var target = String(urlOverride || getBackendUrl()).trim();
+      if (!target) throw new Error('URL Backend kosong.');
+      var res = await fetch(target, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'ping', payload: {} })
+      });
+      if (!res.ok) throw new Error('HTTP Error ' + res.status);
+      var json = await res.json();
+      if (!json || !json.ok) throw new Error((json && json.error) || 'Respon tidak valid');
+      return json.data;
+    }
+  };
+
+  // Wrapper otomatis ke Google Apps Script jika GAS_WEBAPP_URL terisi
+  var localApi = Object.assign({}, api);
+
+  api.resetDemoData = async function () {
+    if (!getBackendUrl()) return localApi.resetDemoData();
+    await callRemote('resetDemoData', {});
+    localStorage.removeItem(SESSION_KEY);
+    return true;
+  };
+
+  api.login = async function (idInput, pinInput) {
+    if (!getBackendUrl()) return localApi.login(idInput, pinInput);
+    var res = await callRemote('login', {
+      id: idInput,
+      pin: pinInput,
+      deviceId: getDeviceId()
+    });
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        userId: res.user.id,
+        activeViewRole: res.user.role,
+        user: res.user
+      })
+    );
+    return res;
+  };
+
+  api.changePin = async function (userId, oldPin, newPin) {
+    if (!getBackendUrl()) return localApi.changePin(userId, oldPin, newPin);
+    var updated = await callRemote('changePin', {
+      userId: userId,
+      oldPin: oldPin,
+      newPin: newPin
+    });
+    var raw = localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      var ses = JSON.parse(raw);
+      ses.user = updated;
+      localStorage.setItem(SESSION_KEY, JSON.stringify(ses));
+    }
+    return updated;
+  };
+
+  api.getSettings = async function () {
+    if (!getBackendUrl()) return localApi.getSettings();
+    return callRemote('getSettings', {});
+  };
+
+  api.getStudentDashboardData = async function (userId) {
+    if (!getBackendUrl()) return localApi.getStudentDashboardData(userId);
+    return callRemote('getStudentDashboardData', { userId: userId, deviceId: getDeviceId() });
+  };
+
+  api.submitStudentAttendance = async function (payload) {
+    if (!getBackendUrl()) return localApi.submitStudentAttendance(payload);
+    return callRemote('submitStudentAttendance', Object.assign({}, payload, { deviceId: getDeviceId() }));
+  };
+
+  api.submitLeaveRequest = async function (payload) {
+    if (!getBackendUrl()) return localApi.submitLeaveRequest(payload);
+    return callRemote('submitLeaveRequest', payload);
+  };
+
+  api.getTeacherDashboardData = async function (teacherId) {
+    if (!getBackendUrl()) return localApi.getTeacherDashboardData(teacherId);
+    return callRemote('getTeacherDashboardData', { teacherId: teacherId });
+  };
+
+  api.teacherCheckInOut = async function (payload) {
+    if (!getBackendUrl()) return localApi.teacherCheckInOut(payload);
+    return callRemote('teacherCheckInOut', payload);
+  };
+
+  api.openSession = async function (teacherId) {
+    if (!getBackendUrl()) return localApi.openSession(teacherId);
+    return callRemote('openSession', { teacherId: teacherId });
+  };
+
+  api.rotateQrToken = async function (teacherId) {
+    if (!getBackendUrl()) return localApi.rotateQrToken(teacherId);
+    return callRemote('rotateQrToken', { teacherId: teacherId });
+  };
+
+  api.correctStudentStatus = async function (payload) {
+    if (!getBackendUrl()) return localApi.correctStudentStatus(payload);
+    return callRemote('correctStudentStatus', payload);
+  };
+
+  api.closeSession = async function (teacherId) {
+    if (!getBackendUrl()) return localApi.closeSession(teacherId);
+    return callRemote('closeSession', { teacherId: teacherId });
+  };
+
+  api.getAdminDashboardData = async function () {
+    if (!getBackendUrl()) return localApi.getAdminDashboardData();
+    return callRemote('getAdminDashboardData', {});
+  };
+
+  api.createUser = async function (payload) {
+    if (!getBackendUrl()) return localApi.createUser(payload);
+    return callRemote('createUser', payload);
+  };
+
+  api.updateUser = async function (payload) {
+    if (!getBackendUrl()) return localApi.updateUser(payload);
+    return callRemote('updateUser', payload);
+  };
+
+  api.resetUserPin = async function (userId) {
+    if (!getBackendUrl()) return localApi.resetUserPin(userId);
+    return callRemote('resetUserPin', { userId: userId });
+  };
+
+  api.resetUserDevice = async function (userId) {
+    if (!getBackendUrl()) return localApi.resetUserDevice(userId);
+    return callRemote('resetUserDevice', { userId: userId });
+  };
+
+  api.reviewLeaveRequest = async function (payload) {
+    if (!getBackendUrl()) return localApi.reviewLeaveRequest(payload);
+    return callRemote('reviewLeaveRequest', payload);
+  };
+
+  api.getRecap = async function (filters) {
+    if (!getBackendUrl()) return localApi.getRecap(filters);
+    return callRemote('getRecap', filters);
+  };
+
+  api.updateSettings = async function (newSettings) {
+    if (!getBackendUrl()) return localApi.updateSettings(newSettings);
+    return callRemote('updateSettings', newSettings);
+  };
+
+  global.ATS_API = api;
+})(window);

@@ -1,0 +1,733 @@
+/**
+ * Dashboard Admin (A1 - A8)
+ */
+(function (global) {
+  'use strict';
+
+  function statusBadgeClass(status) {
+    var s = String(status || '').toLowerCase();
+    if (s === 'hadir' || s === 'disetujui' || s === 'aktif') return 'badge badge-hadir';
+    if (s === 'terlambat' || s === 'menunggu') return 'badge badge-terlambat';
+    if (s === 'izin' || s === 'sakit') return 'badge badge-izin';
+    return 'badge badge-alpa';
+  }
+
+  function requestBrowserLocation() {
+    return new Promise(function (resolve, reject) {
+      if (!global.navigator || !global.navigator.geolocation) {
+        reject(new Error('Browser tidak mendukung GPS / Geolocation.'));
+        return;
+      }
+      global.navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude
+          });
+        },
+        function (err) {
+          var msg = 'Gagal mengambil lokasi GPS.';
+          if (err && err.code === 1) msg = 'Izin lokasi ditolak. Aktifkan izin lokasi di browser.';
+          else if (err && err.code === 2) msg = 'Lokasi tidak tersedia.';
+          else if (err && err.code === 3) msg = 'Permintaan lokasi habis waktu.';
+          reject(new Error(msg));
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
+  }
+
+  // A1: Ringkasan Hari Ini
+  function renderRingkasan(contentEl, app, data) {
+    var sesLabel = 'Belum Dibuka';
+    var sesClass = 'badge badge-menunggu';
+    if (data.todaySession && data.todaySession.status === 'open') {
+      sesLabel = 'Dibuka';
+      sesClass = 'badge badge-hadir';
+    } else if (data.todaySession && data.todaySession.status === 'closed') {
+      sesLabel = 'Ditutup';
+      sesClass = 'badge badge-izin';
+    }
+
+    contentEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '      <div>' +
+      '        <h2 class="card-title" style="margin:0;">Ringkasan Hari Ini (' + app.escapeHtml(data.todayDate) + ')</h2>' +
+      '        <span class="muted">Total Siswa Aktif: <strong>' + data.totalActiveStudents + '</strong></span>' +
+      '      </div>' +
+      '      <span class="' + sesClass + '">Sesi: ' + sesLabel + '</span>' +
+      '    </div>' +
+      '    <div class="grid-auto">' +
+      '      <div class="stat-box"><div class="stat-label">Hadir</div><div class="stat-value">' + data.todayCounts.Hadir + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Terlambat</div><div class="stat-value">' + data.todayCounts.Terlambat + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Izin</div><div class="stat-value">' + data.todayCounts.Izin + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Sakit</div><div class="stat-value">' + data.todayCounts.Sakit + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Alpa</div><div class="stat-value">' + data.todayCounts.Alpa + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Izin Menunggu</div><div class="stat-value">' + data.pendingLeavesCount + '</div></div>' +
+      '    </div>' +
+      '  </section>' +
+      '  <section class="grid-cards">' +
+      '    <div class="card card-interactive">' +
+      '      <h3 class="card-title">Persetujuan Izin</h3>' +
+      '      <p class="muted">Ada <strong>' + data.pendingLeavesCount + '</strong> pengajuan izin menunggu ditinjau.</p>' +
+      '      <button type="button" class="btn btn-primary btn-sm" data-goto="#/admin/izin">Tinjau Izin</button>' +
+      '    </div>' +
+      '    <div class="card card-interactive">' +
+      '      <h3 class="card-title">Rekap &amp; Ekspor CSV</h3>' +
+      '      <p class="muted">Lihat rekap per rentang tanggal atau per siswa, lalu unduh CSV.</p>' +
+      '      <button type="button" class="btn btn-outline btn-sm" data-goto="#/admin/rekap">Buka Rekap</button>' +
+      '    </div>' +
+      '  </section>' +
+      '</div>';
+
+    contentEl.querySelectorAll('[data-goto]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        global.location.hash = btn.getAttribute('data-goto');
+      });
+    });
+  }
+
+  // Modal Tambah / Ubah Pengguna
+  function openUserModal(app, existingUser, onSaved) {
+    var isEdit = Boolean(existingUser);
+    var backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+
+    backdrop.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true">' +
+      '  <h3 class="card-title" style="margin-top:0;">' + (isEdit ? 'Ubah Akun' : 'Tambah Akun Baru') + '</h3>' +
+      '  <div id="user-modal-err" class="alert alert-error" style="display:none;"></div>' +
+      '  <form id="user-modal-form">' +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="u-id">ID Pengguna</label>' +
+      '      <input id="u-id" class="form-control" type="text" value="' + (isEdit ? app.escapeHtml(existingUser.id) : '') + '" ' + (isEdit ? 'disabled' : 'required') + ' placeholder="Contoh: 2026006 atau G002" />' +
+      '    </div>' +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="u-name">Nama Lengkap</label>' +
+      '      <input id="u-name" class="form-control" type="text" value="' + (isEdit ? app.escapeHtml(existingUser.name) : '') + '" required />' +
+      '    </div>' +
+      '    <div class="grid-auto">' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="u-role">Peran</label>' +
+      '        <select id="u-role" class="form-control">' +
+      '          <option value="siswa" ' + (!isEdit || existingUser.role === 'siswa' ? 'selected' : '') + '>Siswa</option>' +
+      '          <option value="guru" ' + (isEdit && existingUser.role === 'guru' ? 'selected' : '') + '>Guru</option>' +
+      '          <option value="admin" ' + (isEdit && existingUser.role === 'admin' ? 'selected' : '') + '>Admin</option>' +
+      '        </select>' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="u-kelas">Kelas / Bagian</label>' +
+      '        <input id="u-kelas" class="form-control" type="text" value="' + (isEdit ? app.escapeHtml(existingUser.kelas) : '') + '" placeholder="XII Perhotelan A" />' +
+      '      </div>' +
+      '    </div>' +
+      (!isEdit
+        ? '<div class="form-group"><label class="form-label" for="u-pin">PIN Awal (6 angka)</label><input id="u-pin" class="form-control" type="text" inputmode="numeric" maxlength="6" value="123456" required /></div>'
+        : '') +
+      '    <div style="display:flex;gap:8px;justify-content:flex-end;">' +
+      '      <button type="button" id="btn-cancel-user" class="btn btn-outline">Batal</button>' +
+      '      <button type="submit" class="btn btn-primary">Simpan</button>' +
+      '    </div>' +
+      '  </form>' +
+      '</div>';
+
+    document.body.appendChild(backdrop);
+
+    function closeModal() {
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    }
+
+    document.getElementById('btn-cancel-user').addEventListener('click', closeModal);
+    backdrop.addEventListener('click', function (e) {
+      if (e.target === backdrop) closeModal();
+    });
+
+    document.getElementById('user-modal-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('user-modal-err');
+      errEl.style.display = 'none';
+      try {
+        if (isEdit) {
+          await global.ATS_API.updateUser({
+            id: existingUser.id,
+            name: document.getElementById('u-name').value,
+            role: document.getElementById('u-role').value,
+            kelas: document.getElementById('u-kelas').value
+          });
+          app.showToast('Data akun diperbarui.', 'success');
+        } else {
+          await global.ATS_API.createUser({
+            id: document.getElementById('u-id').value,
+            name: document.getElementById('u-name').value,
+            role: document.getElementById('u-role').value,
+            kelas: document.getElementById('u-kelas').value,
+            pin: document.getElementById('u-pin').value
+          });
+          app.showToast('Akun baru berhasil dibuat.', 'success');
+        }
+        closeModal();
+        await onSaved();
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal menyimpan akun.';
+        errEl.style.display = 'block';
+      }
+    });
+  }
+
+  // A2 & A3: Kelola Pengguna, Reset PIN, Reset Ikatan HP
+  function renderPengguna(contentEl, app, session, data, refresh) {
+    var rows = data.users
+      .map(function (u) {
+        var isSelf = u.id === session.user.id;
+        return (
+          '<tr>' +
+          '  <td><code>' + app.escapeHtml(u.id) + '</code></td>' +
+          '  <td><strong>' + app.escapeHtml(u.name) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(u.kelas || '-') + '</span></td>' +
+          '  <td>' + app.escapeHtml(u.role.toUpperCase()) + '</td>' +
+          '  <td><span class="' + (u.active ? 'badge badge-hadir' : 'badge badge-alpa') + '">' + (u.active ? 'Aktif' : 'Nonaktif') + '</span></td>' +
+          '  <td>' + (u.boundDeviceId ? '<code>' + app.escapeHtml(u.boundDeviceId) + '</code>' : '<span class="muted">Belum</span>') + '</td>' +
+          '  <td>' +
+          '    <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+          '      <button type="button" class="btn btn-outline btn-sm btn-edit-user" data-id="' + app.escapeHtml(u.id) + '">Ubah</button>' +
+          '      <button type="button" class="btn btn-outline btn-sm btn-reset-pin" data-id="' + app.escapeHtml(u.id) + '">Reset PIN</button>' +
+          (u.role === 'siswa'
+            ? '<button type="button" class="btn btn-outline btn-sm btn-reset-hp" data-id="' + app.escapeHtml(u.id) + '">Reset HP</button>'
+            : '') +
+          (!isSelf
+            ? '<button type="button" class="btn ' + (u.active ? 'btn-danger' : 'btn-primary') + ' btn-sm btn-toggle-active" data-id="' + app.escapeHtml(u.id) + '" data-active="' + (u.active ? '1' : '0') + '">' + (u.active ? 'Nonaktifkan' : 'Aktifkan') + '</button>'
+            : '') +
+          '    </div>' +
+          '  </td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
+    contentEl.innerHTML =
+      '<div class="card">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '    <h2 class="card-title" style="margin:0;">Kelola Siswa &amp; Guru</h2>' +
+      '    <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Akun</button>' +
+      '  </div>' +
+      '  <div class="table-wrap">' +
+      '    <table class="table">' +
+      '      <thead><tr><th>ID</th><th>Nama &amp; Kelas</th><th>Peran</th><th>Status</th><th>HP Terikat</th><th>Aksi</th></tr></thead>' +
+      '      <tbody>' + rows + '</tbody>' +
+      '    </table>' +
+      '  </div>' +
+      '</div>';
+
+    document.getElementById('btn-add-user').addEventListener('click', function () {
+      openUserModal(app, null, refresh);
+    });
+
+    contentEl.querySelectorAll('.btn-edit-user').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var uid = btn.getAttribute('data-id');
+        var u = data.users.find(function (x) {
+          return x.id === uid;
+        });
+        if (u) openUserModal(app, u, refresh);
+      });
+    });
+
+    contentEl.querySelectorAll('.btn-reset-pin').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var uid = btn.getAttribute('data-id');
+        if (!global.confirm('Reset PIN akun ' + uid + ' ke PIN awal?')) return;
+        var pin = await global.ATS_API.resetUserPin(uid);
+        app.showToast('PIN ' + uid + ' direset ke ' + pin + '.', 'success');
+        await refresh();
+      });
+    });
+
+    contentEl.querySelectorAll('.btn-reset-hp').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var uid = btn.getAttribute('data-id');
+        if (!global.confirm('Lepas ikatan HP untuk akun ' + uid + '?')) return;
+        await global.ATS_API.resetUserDevice(uid);
+        app.showToast('Ikatan HP ' + uid + ' berhasil direset.', 'success');
+        await refresh();
+      });
+    });
+
+    contentEl.querySelectorAll('.btn-toggle-active').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var uid = btn.getAttribute('data-id');
+        var currentlyActive = btn.getAttribute('data-active') === '1';
+        await global.ATS_API.updateUser({ id: uid, active: !currentlyActive });
+        app.showToast('Status akun ' + uid + ' diperbarui.', 'success');
+        await refresh();
+      });
+    });
+  }
+
+  // A4 & A8: Data Absensi dengan Pencarian & Riwayat Koreksi
+  function renderAbsensi(contentEl, app, data) {
+    contentEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '      <h2 class="card-title" style="margin:0;">Data Absensi</h2>' +
+      '      <input id="search-absensi" class="form-control" style="max-width:280px;" type="search" placeholder="Cari nama, ID, tanggal, status..." />' +
+      '    </div>' +
+      '    <div class="table-wrap">' +
+      '      <table class="table">' +
+      '        <thead><tr><th>Tanggal</th><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Jarak</th><th>Catatan</th></tr></thead>' +
+      '        <tbody id="absensi-tbody"></tbody>' +
+      '      </table>' +
+      '    </div>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Riwayat Koreksi Status</h2>' +
+      '    <div class="table-wrap">' +
+      '      <table class="table">' +
+      '        <thead><tr><th>Waktu</th><th>Pengubah</th><th>Siswa / Tgl</th><th>Lama &rarr; Baru</th><th>Alasan</th></tr></thead>' +
+      '        <tbody>' +
+      (data.correctionLogs.length
+        ? data.correctionLogs
+            .map(function (c) {
+              return (
+                '<tr>' +
+                '  <td>' + app.escapeHtml(c.changedAt.replace('T', ' ').slice(0, 16)) + '</td>' +
+                '  <td>' + app.escapeHtml(c.changedBy) + '</td>' +
+                '  <td><code>' + app.escapeHtml(c.studentId) + '</code> · ' + app.escapeHtml(c.date) + '</td>' +
+                '  <td>' + app.escapeHtml(c.oldValue) + ' &rarr; <strong>' + app.escapeHtml(c.newValue) + '</strong></td>' +
+                '  <td>' + app.escapeHtml(c.reason) + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('')
+        : '<tr><td colspan="5" class="muted">Belum ada riwayat koreksi.</td></tr>') +
+      '        </tbody>' +
+      '      </table>' +
+      '    </div>' +
+      '  </section>' +
+      '</div>';
+
+    var tbody = document.getElementById('absensi-tbody');
+    var searchInput = document.getElementById('search-absensi');
+
+    function renderRows(query) {
+      var q = String(query || '').trim().toLowerCase();
+      var filtered = data.attendanceList.filter(function (a) {
+        if (!q) return true;
+        return (
+          a.userName.toLowerCase().indexOf(q) !== -1 ||
+          a.userId.toLowerCase().indexOf(q) !== -1 ||
+          a.date.indexOf(q) !== -1 ||
+          a.status.toLowerCase().indexOf(q) !== -1
+        );
+      });
+
+      tbody.innerHTML = filtered.length
+        ? filtered
+            .map(function (r) {
+              return (
+                '<tr>' +
+                '  <td>' + app.escapeHtml(r.date) + '</td>' +
+                '  <td><strong>' + app.escapeHtml(r.userName) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(r.userId) + '</span></td>' +
+                '  <td><span class="' + statusBadgeClass(r.status) + '">' + app.escapeHtml(r.status) + '</span></td>' +
+                '  <td>' + app.escapeHtml(r.checkInTime || '-') + '</td>' +
+                '  <td>' + app.escapeHtml(r.checkOutTime || '-') + '</td>' +
+                '  <td>' + (r.distanceMeter != null ? r.distanceMeter + ' m' : '-') + '</td>' +
+                '  <td>' + app.escapeHtml(r.note || '-') + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('')
+        : '<tr><td colspan="7" class="muted">Tidak ada data yang cocok.</td></tr>';
+    }
+
+    renderRows('');
+    searchInput.addEventListener('input', function () {
+      renderRows(searchInput.value);
+    });
+  }
+
+  // A5: Persetujuan Izin / Sakit
+  function renderIzin(contentEl, app, session, data, refresh) {
+    var listHtml = data.leaveRequests
+      .map(function (lr) {
+        var imgHtml = lr.proofDataUrl
+          ? '<div style="margin-top:8px;"><img src="' + lr.proofDataUrl + '" alt="Bukti" style="max-width:160px;border-radius:8px;border:1px solid var(--color-border);" /></div>'
+          : lr.proofName
+          ? '<div class="muted" style="font-size:0.82rem;margin-top:4px;">Lampiran: ' + app.escapeHtml(lr.proofName) + '</div>'
+          : '';
+
+        var actions =
+          lr.status === 'Menunggu'
+            ? '<div style="display:flex;gap:8px;margin-top:10px;">' +
+              '  <button type="button" class="btn btn-primary btn-sm btn-approve-izin" data-id="' + app.escapeHtml(lr.id) + '">Setujui</button>' +
+              '  <button type="button" class="btn btn-danger btn-sm btn-reject-izin" data-id="' + app.escapeHtml(lr.id) + '">Tolak</button>' +
+              '</div>'
+            : '';
+
+        return (
+          '<div class="stat-box" style="background:var(--color-white);">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '    <div><strong>' + app.escapeHtml(lr.userName) + '</strong> (' + app.escapeHtml(lr.userId) + ') · ' + app.escapeHtml(lr.type) + ' · ' + app.escapeHtml(lr.date) + '</div>' +
+          '    <span class="' + statusBadgeClass(lr.status) + '">' + app.escapeHtml(lr.status) + '</span>' +
+          '  </div>' +
+          '  <p style="margin:6px 0 0;">' + app.escapeHtml(lr.reason) + '</p>' +
+          imgHtml +
+          actions +
+          '</div>'
+        );
+      })
+      .join('');
+
+    contentEl.innerHTML =
+      '<div class="card">' +
+      '  <h2 class="card-title">Persetujuan Izin &amp; Sakit</h2>' +
+      '  <div class="stack-md">' + (listHtml || '<p class="muted">Belum ada pengajuan izin.</p>') + '</div>' +
+      '</div>';
+
+    contentEl.querySelectorAll('.btn-approve-izin').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        await global.ATS_API.reviewLeaveRequest({
+          requestId: btn.getAttribute('data-id'),
+          status: 'Disetujui',
+          reviewerId: session.user.id
+        });
+        app.showToast('Pengajuan disetujui.', 'success');
+        await refresh();
+      });
+    });
+
+    contentEl.querySelectorAll('.btn-reject-izin').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        await global.ATS_API.reviewLeaveRequest({
+          requestId: btn.getAttribute('data-id'),
+          status: 'Ditolak',
+          reviewerId: session.user.id
+        });
+        app.showToast('Pengajuan ditolak.', 'success');
+        await refresh();
+      });
+    });
+  }
+
+  // A6: Rekap Rentang Tanggal & Per Orang + Unduh CSV
+  async function renderRekap(contentEl, app, data) {
+    var today = new Date();
+    var monthAgo = new Date(today);
+    monthAgo.setDate(today.getDate() - 30);
+    var defaultStart = global.ATS_DATA.formatDateISO(monthAgo);
+    var defaultEnd = data.todayDate;
+
+    var studentOptions = data.users
+      .filter(function (u) {
+        return u.role === 'siswa';
+      })
+      .map(function (u) {
+        return '<option value="' + app.escapeHtml(u.id) + '">' + app.escapeHtml(u.name) + ' (' + app.escapeHtml(u.id) + ')</option>';
+      })
+      .join('');
+
+    contentEl.innerHTML =
+      '<div class="card">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '    <h2 class="card-title" style="margin:0;">Rekap Kehadiran Siswa</h2>' +
+      '    <button type="button" id="btn-download-csv" class="btn btn-primary btn-sm">Unduh CSV</button>' +
+      '  </div>' +
+      '  <div class="grid-auto" style="margin-bottom:14px;">' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="recap-start">Dari Tanggal</label>' +
+      '      <input id="recap-start" class="form-control" type="date" value="' + defaultStart + '" />' +
+      '    </div>' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="recap-end">Sampai Tanggal</label>' +
+      '      <input id="recap-end" class="form-control" type="date" value="' + defaultEnd + '" />' +
+      '    </div>' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="recap-user">Siswa</label>' +
+      '      <select id="recap-user" class="form-control">' +
+      '        <option value="ALL">Semua Siswa</option>' +
+      studentOptions +
+      '      </select>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="table-wrap">' +
+      '    <table class="table">' +
+      '      <thead><tr><th>ID</th><th>Nama</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Persentase</th></tr></thead>' +
+      '      <tbody id="recap-tbody"></tbody>' +
+      '    </table>' +
+      '  </div>' +
+      '</div>';
+
+    var currentRecapRows = [];
+
+    async function loadRecap() {
+      var res = await global.ATS_API.getRecap({
+        startDate: document.getElementById('recap-start').value,
+        endDate: document.getElementById('recap-end').value,
+        userId: document.getElementById('recap-user').value
+      });
+      currentRecapRows = res.rows;
+      var tbody = document.getElementById('recap-tbody');
+      tbody.innerHTML = res.rows.length
+        ? res.rows
+            .map(function (r) {
+              return (
+                '<tr>' +
+                '  <td><code>' + app.escapeHtml(r.id) + '</code></td>' +
+                '  <td><strong>' + app.escapeHtml(r.name) + '</strong></td>' +
+                '  <td>' + r.Hadir + '</td>' +
+                '  <td>' + r.Terlambat + '</td>' +
+                '  <td>' + r.Izin + '</td>' +
+                '  <td>' + r.Sakit + '</td>' +
+                '  <td>' + r.Alpa + '</td>' +
+                '  <td><strong>' + r.percentage + '%</strong></td>' +
+                '</tr>'
+              );
+            })
+            .join('')
+        : '<tr><td colspan="8" class="muted">Tidak ada data pada rentang tanggal ini.</td></tr>';
+    }
+
+    ['recap-start', 'recap-end', 'recap-user'].forEach(function (id) {
+      document.getElementById(id).addEventListener('change', loadRecap);
+    });
+
+    document.getElementById('btn-download-csv').addEventListener('click', function () {
+      var header = ['ID', 'Nama', 'Kelas', 'Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa', 'Persentase (%)'];
+      var lines = [header.join(',')];
+      currentRecapRows.forEach(function (r) {
+        var row = [
+          r.id,
+          '"' + String(r.name).replace(/"/g, '""') + '"',
+          '"' + String(r.kelas || '').replace(/"/g, '""') + '"',
+          r.Hadir,
+          r.Terlambat,
+          r.Izin,
+          r.Sakit,
+          r.Alpa,
+          r.percentage
+        ];
+        lines.push(row.join(','));
+      });
+      var csvContent = '\uFEFF' + lines.join('\r\n');
+      var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'rekap-absensi-ats-' + defaultEnd + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      app.showToast('File CSV berhasil diunduh.', 'success');
+    });
+
+    await loadRecap();
+  }
+
+  // A7: Pengaturan Lokasi, Radius, Jam, Backend GAS, & Reset Demo
+  function renderPengaturan(contentEl, app, data, refresh) {
+    var s = data.settings;
+    var currentGasUrl = global.ATS_API.getBackendUrl();
+    contentEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Pengaturan Lokasi &amp; Jam Absensi</h2>' +
+      '    <div id="settings-err" class="alert alert-error" style="display:none;"></div>' +
+      '    <form id="settings-form">' +
+      '      <div class="grid-auto">' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-lat">Latitude Sekolah</label>' +
+      '          <input id="set-lat" class="form-control" type="number" step="any" value="' + s.schoolLat + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-lng">Longitude Sekolah</label>' +
+      '          <input id="set-lng" class="form-control" type="number" step="any" value="' + s.schoolLng + '" required />' +
+      '        </div>' +
+      '      </div>' +
+      '      <div style="margin-bottom:16px;">' +
+      '        <button type="button" id="btn-use-current-loc" class="btn btn-outline btn-sm">Gunakan lokasi saat ini sebagai titik sekolah</button>' +
+      '      </div>' +
+      '      <div class="grid-auto">' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-radius">Radius Maksimal (meter)</label>' +
+      '          <input id="set-radius" class="form-control" type="number" min="10" value="' + s.radiusMeter + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-masuk">Jam Masuk</label>' +
+      '          <input id="set-masuk" class="form-control" type="time" value="' + app.escapeHtml(s.jamMasuk) + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-terlambat">Batas Terlambat</label>' +
+      '          <input id="set-terlambat" class="form-control" type="time" value="' + app.escapeHtml(s.batasTerlambat) + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-pulang">Jam Pulang</label>' +
+      '          <input id="set-pulang" class="form-control" type="time" value="' + app.escapeHtml(s.jamPulang) + '" required />' +
+      '        </div>' +
+      '      </div>' +
+      '      <button type="submit" class="btn btn-primary">Simpan Pengaturan</button>' +
+      '    </form>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Koneksi Backend Online (Google Apps Script)</h2>' +
+      '    <p class="muted" style="margin-top:0;">Tempel URL Web App Google Apps Script (berakhiran <code>/exec</code>) agar seluruh perangkat tersinkronisasi ke Google Sheets. Kosongkan untuk memakai penyimpanan lokal browser.</p>' +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="set-gas-url">URL Web App Google Apps Script</label>' +
+      '      <input id="set-gas-url" class="form-control" type="url" value="' + app.escapeHtml(currentGasUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" />' +
+      '    </div>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '      <button type="button" id="btn-test-gas" class="btn btn-outline btn-sm">Uji Koneksi</button>' +
+      '      <button type="button" id="btn-save-gas" class="btn btn-primary btn-sm">Simpan URL Backend</button>' +
+      '    </div>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Reset Data Demo</h2>' +
+      '    <p class="muted">Mengembalikan seluruh akun, riwayat 2 minggu, pengajuan izin, dan pengaturan ke kondisi awal.</p>' +
+      '    <button type="button" id="btn-reset-demo-settings" class="btn btn-danger">Reset data demo</button>' +
+      '  </section>' +
+      '</div>';
+
+    document.getElementById('btn-use-current-loc').addEventListener('click', async function () {
+      var btn = document.getElementById('btn-use-current-loc');
+      btn.disabled = true;
+      btn.textContent = 'Mengambil GPS...';
+      try {
+        var loc = await requestBrowserLocation();
+        document.getElementById('set-lat').value = loc.lat.toFixed(6);
+        document.getElementById('set-lng').value = loc.lng.toFixed(6);
+        app.showToast('Koordinat saat ini diisikan. Klik Simpan Pengaturan.', 'success');
+      } catch (err) {
+        app.showToast(err.message || 'Gagal mengambil lokasi.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Gunakan lokasi saat ini sebagai titik sekolah';
+      }
+    });
+
+    document.getElementById('settings-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('settings-err');
+      errEl.style.display = 'none';
+      try {
+        await global.ATS_API.updateSettings({
+          schoolLat: document.getElementById('set-lat').value,
+          schoolLng: document.getElementById('set-lng').value,
+          radiusMeter: document.getElementById('set-radius').value,
+          jamMasuk: document.getElementById('set-masuk').value,
+          batasTerlambat: document.getElementById('set-terlambat').value,
+          jamPulang: document.getElementById('set-pulang').value
+        });
+        app.showToast('Pengaturan berhasil disimpan.', 'success');
+        await refresh();
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal menyimpan pengaturan.';
+        errEl.style.display = 'block';
+      }
+    });
+
+    document.getElementById('btn-test-gas').addEventListener('click', async function () {
+      var url = document.getElementById('set-gas-url').value;
+      try {
+        await global.ATS_API.testBackendConnection(url);
+        app.showToast('Koneksi ke Google Apps Script berhasil!', 'success');
+      } catch (err) {
+        app.showToast('Koneksi gagal: ' + (err.message || err), 'error');
+      }
+    });
+
+    document.getElementById('btn-save-gas').addEventListener('click', async function () {
+      var url = document.getElementById('set-gas-url').value;
+      await global.ATS_API.setBackendUrl(url);
+      app.showToast(url.trim() ? 'URL Backend disimpan. Aplikasi kini terhubung online.' : 'URL Backend dikosongkan (mode lokal).', 'success');
+      await refresh();
+    });
+
+    document.getElementById('btn-reset-demo-settings').addEventListener('click', function () {
+      app.handleResetDemo();
+    });
+  }
+
+  async function render(container, app, session, subRoute) {
+    var currentTab = subRoute || 'ringkasan';
+
+    var menuItems = [
+      { key: 'ringkasan', label: 'Ringkasan Hari Ini', route: '#/admin' },
+      { key: 'pengguna', label: 'Kelola Pengguna', route: '#/admin/pengguna' },
+      { key: 'absensi', label: 'Data Absensi & Koreksi', route: '#/admin/absensi' },
+      { key: 'izin', label: 'Persetujuan Izin', route: '#/admin/izin' },
+      { key: 'rekap', label: 'Rekap & Unduh CSV', route: '#/admin/rekap' },
+      { key: 'pengaturan', label: 'Pengaturan Sekolah', route: '#/admin/pengaturan' }
+    ];
+
+    var activeItem =
+      menuItems.find(function (m) {
+        return m.key === currentTab;
+      }) || menuItems[0];
+
+    var navHtml = menuItems
+      .map(function (item) {
+        return (
+          '<button type="button" class="admin-nav-item ' +
+          (item.key === activeItem.key ? 'active' : '') +
+          '" data-route="' +
+          item.route +
+          '">' +
+          item.label +
+          '</button>'
+        );
+      })
+      .join('');
+
+    container.innerHTML =
+      '<div class="admin-layout">' +
+      '  <aside class="admin-sidebar" id="admin-sidebar" aria-label="Menu Admin">' +
+      navHtml +
+      '  </aside>' +
+      '  <main class="admin-content">' +
+      '    <div style="margin-bottom:12px;">' +
+      '      <button type="button" id="btn-toggle-admin-menu" class="btn btn-outline btn-sm mobile-menu-toggle">Menu Admin</button>' +
+      '    </div>' +
+      '    <div id="admin-content-body"><div class="card">Memuat data admin...</div></div>' +
+      '  </main>' +
+      '</div>';
+
+    var sidebar = document.getElementById('admin-sidebar');
+    var toggleBtn = document.getElementById('btn-toggle-admin-menu');
+    if (toggleBtn && sidebar) {
+      toggleBtn.addEventListener('click', function () {
+        sidebar.classList.toggle('open');
+      });
+    }
+
+    container.querySelectorAll('.admin-nav-item').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        global.location.hash = btn.getAttribute('data-route');
+      });
+    });
+
+    async function loadAndRender() {
+      var data = await global.ATS_API.getAdminDashboardData();
+      var bodyEl = document.getElementById('admin-content-body');
+      if (!bodyEl) return;
+
+      if (activeItem.key === 'ringkasan') {
+        renderRingkasan(bodyEl, app, data);
+      } else if (activeItem.key === 'pengguna') {
+        renderPengguna(bodyEl, app, session, data, loadAndRender);
+      } else if (activeItem.key === 'absensi') {
+        renderAbsensi(bodyEl, app, data);
+      } else if (activeItem.key === 'izin') {
+        renderIzin(bodyEl, app, session, data, loadAndRender);
+      } else if (activeItem.key === 'rekap') {
+        await renderRekap(bodyEl, app, data);
+      } else if (activeItem.key === 'pengaturan') {
+        renderPengaturan(bodyEl, app, data, loadAndRender);
+      }
+    }
+
+    await loadAndRender();
+  }
+
+  global.ATS_PAGES = global.ATS_PAGES || {};
+  global.ATS_PAGES.admin = { render: render };
+})(window);

@@ -1,0 +1,229 @@
+/**
+ * Router utama (hash routing), penjaga peran, dan kerangka UI global.
+ */
+(function (global) {
+  'use strict';
+
+  var currentSession = null;
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showToast(message, type) {
+    var container = document.getElementById('toast-container');
+    if (!container) return;
+    var el = document.createElement('div');
+    el.className = 'toast' + (type ? ' toast-' + type : '');
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 3200);
+  }
+
+  function parseHash() {
+    var raw = (global.location.hash || '#/login').replace(/^#\/?/, '');
+    var parts = raw.split('/').filter(Boolean);
+    return {
+      section: parts[0] || 'login',
+      subRoute: parts[1] || ''
+    };
+  }
+
+  function navigateToDefaultRole() {
+    if (!currentSession) {
+      global.location.hash = '#/login';
+      return;
+    }
+    var role = currentSession.user.role;
+    if (role === 'admin') {
+      global.location.hash = '#/admin';
+    } else if (role === 'guru') {
+      global.location.hash = '#/guru';
+    } else {
+      global.location.hash = '#/siswa';
+    }
+  }
+
+  async function handleLogout() {
+    await global.ATS_API.logout();
+    currentSession = null;
+    showToast('Anda telah keluar.');
+    global.location.hash = '#/login';
+  }
+
+  async function handleResetDemo() {
+    if (!global.confirm('Reset seluruh data demo ke kondisi awal?')) return;
+    await global.ATS_API.resetDemoData();
+    currentSession = null;
+    showToast('Data demo berhasil direset.', 'success');
+    global.location.hash = '#/login';
+    renderRoute();
+  }
+
+  function renderHeader(session, activeSection) {
+    var user = session.user;
+
+    return (
+      '<header class="top-header">' +
+      '  <div class="top-header-inner">' +
+      '    <div class="brand">' +
+      '      <div class="brand-logo-wrap">' +
+      '        <img src="logo.png" alt="Logo ATS" class="brand-logo-img" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
+      '        <span class="brand-logo-fallback" style="display:none;">ATS</span>' +
+      '      </div>' +
+      '      <div class="brand-text">' +
+      '        <span class="brand-title">Akatsuki Tourism School</span>' +
+      '        <span class="brand-subtitle">' +
+      escapeHtml(user.name) +
+      ' · ' +
+      escapeHtml(activeSection.toUpperCase()) +
+      '</span>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="header-actions">' +
+      '      <button type="button" id="btn-reset-demo" class="btn btn-header">Reset Data</button>' +
+      '      <button type="button" id="btn-logout" class="btn btn-header">Keluar</button>' +
+      '    </div>' +
+      '  </div>' +
+      '</header>'
+    );
+  }
+
+  function renderPublicHeader() {
+    return (
+      '<header class="top-header">' +
+      '  <div class="top-header-inner">' +
+      '    <div class="brand">' +
+      '      <div class="brand-logo-wrap">' +
+      '        <img src="logo.png" alt="Logo ATS" class="brand-logo-img" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
+      '        <span class="brand-logo-fallback" style="display:none;">ATS</span>' +
+      '      </div>' +
+      '      <div class="brand-text">' +
+      '        <span class="brand-title">Akatsuki Tourism School</span>' +
+      '        <span class="brand-subtitle">Sistem Absensi</span>' +
+      '      </div>' +
+      '    </div>' +
+      '  </div>' +
+      '</header>'
+    );
+  }
+
+  function bindHeaderEvents() {
+    var logoutBtn = document.getElementById('btn-logout');
+    if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+
+    var resetBtn = document.getElementById('btn-reset-demo');
+    if (resetBtn) resetBtn.addEventListener('click', handleResetDemo);
+
+    var switchBtn = document.getElementById('btn-switch-role');
+    if (switchBtn) {
+      switchBtn.addEventListener('click', function () {
+        handleSwitchRole(switchBtn.getAttribute('data-target'));
+      });
+    }
+  }
+
+  async function renderRoute() {
+    var appEl = document.getElementById('app');
+    if (!appEl) return;
+
+    currentSession = await global.ATS_API.getCurrentSession();
+    var route = parseHash();
+
+    // Belum login -> wajib ke login
+    if (!currentSession) {
+      if (route.section !== 'login') {
+        global.location.hash = '#/login';
+        return;
+      }
+      appEl.innerHTML = renderPublicHeader() + '<div id="page-root"></div>';
+      global.ATS_PAGES.login.renderLogin(document.getElementById('page-root'), appController);
+      return;
+    }
+
+    // Wajib ganti PIN -> kunci di halaman ganti-pin
+    if (currentSession.user.mustChangePin) {
+      if (route.section !== 'ganti-pin') {
+        global.location.hash = '#/ganti-pin';
+        return;
+      }
+      appEl.innerHTML = renderPublicHeader() + '<div id="page-root"></div>';
+      global.ATS_PAGES.login.renderForceChangePin(
+        document.getElementById('page-root'),
+        appController,
+        currentSession.user
+      );
+      return;
+    }
+
+    // Sudah login & tidak wajib ganti PIN, tapi buka login/ganti-pin -> arahkan ke dashboard peran
+    if (route.section === 'login' || route.section === 'ganti-pin') {
+      navigateToDefaultRole();
+      return;
+    }
+
+    var user = currentSession.user;
+
+    // Pengecekan peran
+    if (route.section === 'siswa' && user.role !== 'siswa') {
+      showToast('Akses ditolak: halaman khusus Siswa.', 'error');
+      navigateToDefaultRole();
+      return;
+    }
+
+    if (route.section === 'guru' && user.role !== 'guru') {
+      showToast('Akses ditolak: halaman khusus Guru.', 'error');
+      navigateToDefaultRole();
+      return;
+    }
+
+    if (route.section === 'admin' && user.role !== 'admin') {
+      showToast('Akses ditolak: halaman khusus Admin.', 'error');
+      navigateToDefaultRole();
+      return;
+    }
+
+    if (route.section !== 'siswa' && route.section !== 'guru' && route.section !== 'admin') {
+      navigateToDefaultRole();
+      return;
+    }
+
+    appEl.innerHTML = renderHeader(currentSession, route.section) + '<div id="page-root" style="display:flex;flex:1;flex-direction:column;"></div>';
+    bindHeaderEvents();
+
+    var pageRoot = document.getElementById('page-root');
+    if (route.section === 'siswa') {
+      global.ATS_PAGES.siswa.render(pageRoot, appController, currentSession, route.subRoute);
+    } else if (route.section === 'guru') {
+      global.ATS_PAGES.guru.render(pageRoot, appController, currentSession, route.subRoute);
+    } else if (route.section === 'admin') {
+      global.ATS_PAGES.admin.render(pageRoot, appController, currentSession, route.subRoute);
+    }
+  }
+
+  var appController = {
+    escapeHtml: escapeHtml,
+    showToast: showToast,
+    navigateToDefaultRole: navigateToDefaultRole,
+    handleLogout: handleLogout,
+    handleResetDemo: handleResetDemo,
+    onSessionUpdated: async function (session) {
+      currentSession = session;
+    }
+  };
+
+  async function bootstrap() {
+    await global.ATS_API.init();
+    global.addEventListener('hashchange', renderRoute);
+    await renderRoute();
+  }
+
+  document.addEventListener('DOMContentLoaded', bootstrap);
+})(window);

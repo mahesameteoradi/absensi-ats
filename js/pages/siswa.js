@@ -1,0 +1,534 @@
+/**
+ * Dashboard Siswa (S1 - S6, GPS, Simulasi & Kamera QR, Mode Demo)
+ */
+(function (global) {
+  'use strict';
+
+  var qrScannerInstance = null;
+  var scannedQrPayload = '';
+  var lastLocationInfo = null;
+
+  function stopCameraScanner() {
+    if (qrScannerInstance) {
+      try {
+        qrScannerInstance.stop().catch(function () {});
+      } catch (e) {}
+      qrScannerInstance = null;
+    }
+  }
+
+  function statusBadgeClass(status) {
+    var s = String(status || '').toLowerCase();
+    if (s === 'hadir' || s === 'disetujui') return 'badge badge-hadir';
+    if (s === 'terlambat' || s === 'menunggu') return 'badge badge-terlambat';
+    if (s === 'izin' || s === 'sakit') return 'badge badge-izin';
+    return 'badge badge-alpa';
+  }
+
+  function requestBrowserLocation() {
+    return new Promise(function (resolve, reject) {
+      if (!global.navigator || !global.navigator.geolocation) {
+        reject(new Error('Browser Anda tidak mendukung GPS / Geolocation.'));
+        return;
+      }
+      global.navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 0)
+          });
+        },
+        function (err) {
+          var msg = 'Gagal mengambil lokasi GPS.';
+          if (err && err.code === 1) msg = 'Izin lokasi ditolak. Aktifkan izin lokasi di browser.';
+          else if (err && err.code === 2) msg = 'Lokasi tidak tersedia.';
+          else if (err && err.code === 3) msg = 'Permintaan lokasi habis waktu (timeout).';
+          reject(new Error(msg));
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
+  }
+
+  function compressImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) {
+        resolve({ name: '', dataUrl: '' });
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        var img = new Image();
+        img.onload = function () {
+          var maxW = 420;
+          var scale = img.width > maxW ? maxW / img.width : 1;
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          var ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve({
+            name: file.name,
+            dataUrl: canvas.toDataURL('image/jpeg', 0.65)
+          });
+        };
+        img.onerror = function () {
+          reject(new Error('File gambar tidak valid.'));
+        };
+        img.src = ev.target.result;
+      };
+      reader.onerror = function () {
+        reject(new Error('Gagal membaca file.'));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderBeranda(mainEl, app, session, data, refresh) {
+    var s = data.todaySession;
+    var rec = data.todayRecord;
+    var settings = data.settings;
+    var summary = data.monthSummary;
+
+    var sessionLabel = 'Belum Dibuka';
+    var sessionBadge = 'badge badge-menunggu';
+    if (s && s.status === 'open') {
+      sessionLabel = 'Dibuka';
+      sessionBadge = 'badge badge-hadir';
+    } else if (s && s.status === 'closed') {
+      sessionLabel = 'Sudah Ditutup';
+      sessionBadge = 'badge badge-alpa';
+    }
+
+    var todayStatusText = 'Belum Absen';
+    var todayBadge = 'badge badge-menunggu';
+    if (rec) {
+      todayStatusText = rec.status;
+      todayBadge = statusBadgeClass(rec.status);
+    }
+
+    var qrStatusHtml = scannedQrPayload
+      ? '<span class="badge badge-hadir">QR Siap (' +
+        app.escapeHtml(scannedQrPayload === 'SIMULASI_QR_VALID' ? 'Simulasi' : scannedQrPayload) +
+        ')</span>'
+      : '<span class="badge badge-menunggu">Belum Pindai QR</span>';
+
+    var locationText = lastLocationInfo
+      ? 'Jarak ke sekolah: <strong>' +
+        lastLocationInfo.distance +
+        ' m</strong> (batas ' +
+        settings.radiusMeter +
+        ' m)'
+      : 'Lokasi diminta saat Anda menekan tombol Absen Masuk / Pulang.';
+
+    mainEl.innerHTML =
+      '<div class="stack-md">' +
+      // S1: Status Hari Ini
+      '  <section class="card card-interactive">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
+      '      <div>' +
+      '        <h2 class="card-title" style="margin:0;">Status Hari Ini (' + app.escapeHtml(data.todayDate) + ')</h2>' +
+      '        <span class="muted">Jam masuk ' + app.escapeHtml(settings.jamMasuk) + ' · Batas terlambat ' + app.escapeHtml(settings.batasTerlambat) + '</span>' +
+      '      </div>' +
+      '      <span class="' + sessionBadge + '">Sesi: ' + sessionLabel + '</span>' +
+      '    </div>' +
+      '    <div class="grid-auto">' +
+      '      <div class="stat-box">' +
+      '        <div class="stat-label">Status Absen</div>' +
+      '        <div style="margin-top:6px;"><span class="' + todayBadge + '">' + app.escapeHtml(todayStatusText) + '</span></div>' +
+      '      </div>' +
+      '      <div class="stat-box">' +
+      '        <div class="stat-label">Masuk / Pulang</div>' +
+      '        <div class="stat-value" style="font-size:1.05rem;">' +
+      app.escapeHtml(rec && rec.checkInTime ? rec.checkInTime : '--:--') +
+      ' / ' +
+      app.escapeHtml(rec && rec.checkOutTime ? rec.checkOutTime : '--:--') +
+      '        </div>' +
+      '      </div>' +
+      '    </div>' +
+      '    <p id="siswa-loc-info" class="muted" style="margin:12px 0 0;font-size:0.86rem;">' + locationText + '</p>' +
+      '  </section>' +
+
+      // S2: QR & Tombol Absen Besar
+      '  <section class="card card-interactive">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '      <h2 class="card-title" style="margin:0;">Absen QR + GPS</h2>' +
+      qrStatusHtml +
+      '    </div>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '      <button type="button" id="btn-sim-qr" class="btn btn-outline" style="flex:1 1 160px;">Simulasi pindai QR</button>' +
+      '      <button type="button" id="btn-cam-qr" class="btn btn-outline" style="flex:1 1 160px;">Buka Kamera (Pindai QR)</button>' +
+      '    </div>' +
+      '    <div id="qr-camera-box" style="display:none;margin-bottom:14px;">' +
+      '      <div id="qr-reader" style="width:100%;max-width:340px;margin:0 auto;border-radius:10px;overflow:hidden;"></div>' +
+      '      <div style="text-align:center;margin-top:8px;">' +
+      '        <button type="button" id="btn-stop-cam" class="btn btn-sm btn-outline">Tutup Kamera</button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div id="absen-feedback" style="display:none;"></div>' +
+      '    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;">' +
+      '      <button type="button" id="btn-absen-masuk" class="btn btn-primary btn-lg">Absen Masuk</button>' +
+      '      <button type="button" id="btn-absen-pulang" class="btn btn-dark btn-lg">Absen Pulang</button>' +
+      '    </div>' +
+      '  </section>' +
+
+      // Mode Demo
+      '  <section class="card" style="border-style:dashed;">' +
+      '    <h2 class="card-title">Mode Demo (Paksa Hasil Absensi)</h2>' +
+      '    <p class="muted" style="margin-top:0;">Gunakan untuk memperagakan skenario tanpa harus berada di lokasi sekolah atau memindai QR.</p>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+      '      <select id="demo-outcome-select" class="form-control" style="flex:1 1 200px;">' +
+      '        <option value="berhasil">Berhasil (Hadir)</option>' +
+      '        <option value="terlambat">Terlambat</option>' +
+      '        <option value="di_luar_lokasi">Di luar lokasi sekolah</option>' +
+      '        <option value="qr_kedaluwarsa">QR kedaluwarsa</option>' +
+      '        <option value="sudah_absen">Sudah absen sebelumnya</option>' +
+      '      </select>' +
+      '      <button type="button" id="btn-run-demo-absen" class="btn btn-primary" style="flex:0 0 auto;">Mode Demo</button>' +
+      '    </div>' +
+      '  </section>' +
+
+      // S3: Ringkasan Bulan Ini
+      '  <section class="card">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+      '      <h2 class="card-title" style="margin:0;">Ringkasan Bulan Ini</h2>' +
+      '      <strong style="color:var(--color-primary);">' + summary.percentage + '% Kehadiran</strong>' +
+      '    </div>' +
+      '    <div class="grid-auto">' +
+      '      <div class="stat-box"><div class="stat-label">Hadir</div><div class="stat-value">' + summary.counts.Hadir + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Terlambat</div><div class="stat-value">' + summary.counts.Terlambat + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Izin</div><div class="stat-value">' + summary.counts.Izin + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Sakit</div><div class="stat-value">' + summary.counts.Sakit + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Alpa</div><div class="stat-value">' + summary.counts.Alpa + '</div></div>' +
+      '    </div>' +
+      '  </section>' +
+      '</div>';
+
+    var feedbackEl = document.getElementById('absen-feedback');
+    function showFeedback(msg, isError) {
+      feedbackEl.className = 'alert ' + (isError ? 'alert-error' : 'alert-success');
+      feedbackEl.textContent = msg;
+      feedbackEl.style.display = 'block';
+    }
+
+    document.getElementById('btn-sim-qr').addEventListener('click', function () {
+      scannedQrPayload = 'SIMULASI_QR_VALID';
+      app.showToast('QR simulasi siap digunakan.', 'success');
+      refresh();
+    });
+
+    var camBox = document.getElementById('qr-camera-box');
+    document.getElementById('btn-cam-qr').addEventListener('click', function () {
+      if (typeof global.Html5Qrcode === 'undefined') {
+        app.showToast('Library kamera QR belum termuat. Gunakan Simulasi pindai QR.', 'error');
+        return;
+      }
+      camBox.style.display = 'block';
+      stopCameraScanner();
+      qrScannerInstance = new global.Html5Qrcode('qr-reader');
+      qrScannerInstance
+        .start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          function (decodedText) {
+            scannedQrPayload = decodedText;
+            stopCameraScanner();
+            camBox.style.display = 'none';
+            app.showToast('QR berhasil dipindai!', 'success');
+            refresh();
+          },
+          function () {}
+        )
+        .catch(function (err) {
+          camBox.style.display = 'none';
+          app.showToast('Kamera tidak tersedia/ditolak: ' + (err && err.message ? err.message : err), 'error');
+        });
+    });
+
+    document.getElementById('btn-stop-cam').addEventListener('click', function () {
+      stopCameraScanner();
+      camBox.style.display = 'none';
+    });
+
+    async function handleAttendance(action) {
+      var btn = document.getElementById(action === 'masuk' ? 'btn-absen-masuk' : 'btn-absen-pulang');
+      btn.disabled = true;
+      var origText = btn.textContent;
+      btn.textContent = 'Meminta GPS...';
+      try {
+        var loc = await requestBrowserLocation();
+        var dist = global.ATS_API.calculateDistanceMeter(
+          loc.lat,
+          loc.lng,
+          settings.schoolLat,
+          settings.schoolLng
+        );
+        lastLocationInfo = { lat: loc.lat, lng: loc.lng, distance: dist };
+        var res = await global.ATS_API.submitStudentAttendance({
+          userId: session.user.id,
+          action: action,
+          qrPayload: scannedQrPayload,
+          lat: loc.lat,
+          lng: loc.lng
+        });
+        scannedQrPayload = '';
+        app.showToast(res.message, 'success');
+        await refresh();
+      } catch (err) {
+        showFeedback(err.message || 'Gagal mencatat absensi.', true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+
+    document.getElementById('btn-absen-masuk').addEventListener('click', function () {
+      handleAttendance('masuk');
+    });
+    document.getElementById('btn-absen-pulang').addEventListener('click', function () {
+      handleAttendance('pulang');
+    });
+
+    document.getElementById('btn-run-demo-absen').addEventListener('click', async function () {
+      var outcome = document.getElementById('demo-outcome-select').value;
+      try {
+        var res = await global.ATS_API.submitStudentAttendance({
+          userId: session.user.id,
+          action: 'masuk',
+          demoOutcome: outcome
+        });
+        lastLocationInfo = { distance: res.distanceMeter };
+        app.showToast(res.message, 'success');
+        await refresh();
+      } catch (err) {
+        showFeedback(err.message || 'Simulasi gagal.', true);
+      }
+    });
+  }
+
+  function renderRiwayat(mainEl, app, data) {
+    var rows = data.history
+      .map(function (r) {
+        return (
+          '<tr>' +
+          '  <td>' + app.escapeHtml(r.date) + '</td>' +
+          '  <td><span class="' + statusBadgeClass(r.status) + '">' + app.escapeHtml(r.status) + '</span></td>' +
+          '  <td>' + app.escapeHtml(r.checkInTime || '-') + '</td>' +
+          '  <td>' + app.escapeHtml(r.checkOutTime || '-') + '</td>' +
+          '  <td>' + (r.distanceMeter != null ? r.distanceMeter + ' m' : '-') + '</td>' +
+          '  <td>' + app.escapeHtml(r.note || '-') + '</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
+    mainEl.innerHTML =
+      '<div class="card">' +
+      '  <h2 class="card-title">Riwayat Kehadiran</h2>' +
+      '  <div class="table-wrap">' +
+      '    <table class="table">' +
+      '      <thead><tr><th>Tanggal</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Jarak</th><th>Catatan</th></tr></thead>' +
+      '      <tbody>' + (rows || '<tr><td colspan="6" class="muted">Belum ada data kehadiran.</td></tr>') + '</tbody>' +
+      '    </table>' +
+      '  </div>' +
+      '</div>';
+  }
+
+  function renderIzin(mainEl, app, session, data, refresh) {
+    var listHtml = data.leaveRequests
+      .map(function (lr) {
+        var imgHtml = lr.proofDataUrl
+          ? '<div style="margin-top:8px;"><img src="' + lr.proofDataUrl + '" alt="Bukti" style="max-width:140px;border-radius:8px;border:1px solid var(--color-border);" /></div>'
+          : lr.proofName
+          ? '<div class="muted" style="font-size:0.8rem;margin-top:4px;">Lampiran: ' + app.escapeHtml(lr.proofName) + '</div>'
+          : '';
+        return (
+          '<div class="stat-box" style="background:var(--color-white);">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+          '    <strong>' + app.escapeHtml(lr.type) + ' · ' + app.escapeHtml(lr.date) + '</strong>' +
+          '    <span class="' + statusBadgeClass(lr.status) + '">' + app.escapeHtml(lr.status) + '</span>' +
+          '  </div>' +
+          '  <p style="margin:6px 0 0;font-size:0.9rem;">' + app.escapeHtml(lr.reason) + '</p>' +
+          imgHtml +
+          '</div>'
+        );
+      })
+      .join('');
+
+    mainEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Ajukan Izin / Sakit</h2>' +
+      '    <div id="izin-error" class="alert alert-error" style="display:none;"></div>' +
+      '    <form id="izin-form">' +
+      '      <div class="grid-auto">' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="izin-date">Tanggal</label>' +
+      '          <input id="izin-date" class="form-control" type="date" value="' + app.escapeHtml(data.todayDate) + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="izin-type">Jenis</label>' +
+      '          <select id="izin-type" class="form-control">' +
+      '            <option value="Izin">Izin</option>' +
+      '            <option value="Sakit">Sakit</option>' +
+      '          </select>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="izin-reason">Alasan</label>' +
+      '        <textarea id="izin-reason" class="form-control" rows="3" placeholder="Tuliskan alasan izin atau sakit..." required></textarea>' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="izin-proof">Foto Bukti (Opsional)</label>' +
+      '        <input id="izin-proof" class="form-control" type="file" accept="image/*" />' +
+      '        <span class="form-hint">Gambar otomatis diperkecil agar ringan di penyimpanan demo.</span>' +
+      '      </div>' +
+      '      <button type="submit" id="btn-submit-izin" class="btn btn-primary btn-block">Kirim Pengajuan</button>' +
+      '    </form>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Status Pengajuan Saya</h2>' +
+      '    <div class="stack-md">' + (listHtml || '<p class="muted">Belum ada pengajuan izin/sakit.</p>') + '</div>' +
+      '  </section>' +
+      '</div>';
+
+    document.getElementById('izin-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('izin-error');
+      errEl.style.display = 'none';
+      var btn = document.getElementById('btn-submit-izin');
+      btn.disabled = true;
+      btn.textContent = 'Mengirim...';
+      try {
+        var fileInput = document.getElementById('izin-proof');
+        var file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+        var compressed = await compressImageFile(file);
+        await global.ATS_API.submitLeaveRequest({
+          userId: session.user.id,
+          date: document.getElementById('izin-date').value,
+          type: document.getElementById('izin-type').value,
+          reason: document.getElementById('izin-reason').value,
+          proofName: compressed.name,
+          proofDataUrl: compressed.dataUrl
+        });
+        app.showToast('Pengajuan izin berhasil dikirim.', 'success');
+        await refresh();
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal mengirim pengajuan.';
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Kirim Pengajuan';
+      }
+    });
+  }
+
+  function renderProfil(mainEl, app, session, data) {
+    var user = session.user;
+    mainEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Profil Siswa</h2>' +
+      '    <div class="grid-auto">' +
+      '      <div class="stat-box"><div class="stat-label">ID Siswa</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.id) + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Nama</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.name) + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Kelas</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.kelas || '-') + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">HP Terikat (Simulasi)</div><div class="stat-value" style="font-size:1.1rem;"><code>' + app.escapeHtml(user.boundDeviceId || data.deviceId) + '</code></div></div>' +
+      '    </div>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Ganti PIN</h2>' +
+      '    <div id="profil-pin-msg" style="display:none;"></div>' +
+      '    <form id="profil-pin-form">' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="p-old-pin">PIN Lama</label>' +
+      '        <input id="p-old-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" required />' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="p-new-pin">PIN Baru (6 angka)</label>' +
+      '        <input id="p-new-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" required />' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="p-conf-pin">Ulangi PIN Baru</label>' +
+      '        <input id="p-conf-pin" class="form-control" type="password" inputmode="numeric" maxlength="6" required />' +
+      '      </div>' +
+      '      <button type="submit" class="btn btn-primary btn-block">Simpan PIN Baru</button>' +
+      '    </form>' +
+      '  </section>' +
+      '</div>';
+
+    document.getElementById('profil-pin-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var msgEl = document.getElementById('profil-pin-msg');
+      msgEl.style.display = 'none';
+      var oldPin = document.getElementById('p-old-pin').value.trim();
+      var newPin = document.getElementById('p-new-pin').value.trim();
+      var confPin = document.getElementById('p-conf-pin').value.trim();
+
+      if (newPin !== confPin) {
+        msgEl.className = 'alert alert-error';
+        msgEl.textContent = 'Konfirmasi PIN baru tidak cocok.';
+        msgEl.style.display = 'block';
+        return;
+      }
+
+      try {
+        await global.ATS_API.changePin(user.id, oldPin, newPin);
+        msgEl.className = 'alert alert-success';
+        msgEl.textContent = 'PIN berhasil diubah.';
+        msgEl.style.display = 'block';
+        e.target.reset();
+        app.showToast('PIN berhasil diperbarui.', 'success');
+      } catch (err) {
+        msgEl.className = 'alert alert-error';
+        msgEl.textContent = err.message || 'Gagal mengganti PIN.';
+        msgEl.style.display = 'block';
+      }
+    });
+  }
+
+  async function render(container, app, session, subRoute) {
+    stopCameraScanner();
+    var currentTab = subRoute || 'beranda';
+    if (['beranda', 'riwayat', 'izin', 'profil'].indexOf(currentTab) === -1) {
+      currentTab = 'beranda';
+    }
+
+    container.innerHTML =
+      '<main id="siswa-main" class="mobile-main"><div class="card">Memuat data siswa...</div></main>' +
+      '<nav class="bottom-nav" aria-label="Menu Siswa">' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/siswa">Beranda</button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/siswa/riwayat">Riwayat</button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'izin' ? 'active' : '') + '" data-route="#/siswa/izin">Izin</button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'profil' ? 'active' : '') + '" data-route="#/siswa/profil">Profil</button>' +
+      '</nav>';
+
+    container.querySelectorAll('.bottom-nav-item').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        stopCameraScanner();
+        global.location.hash = btn.getAttribute('data-route');
+      });
+    });
+
+    async function loadAndRender() {
+      var data = await global.ATS_API.getStudentDashboardData(session.user.id);
+      var mainEl = document.getElementById('siswa-main');
+      if (!mainEl) return;
+      if (currentTab === 'beranda') {
+        renderBeranda(mainEl, app, session, data, loadAndRender);
+      } else if (currentTab === 'riwayat') {
+        renderRiwayat(mainEl, app, data);
+      } else if (currentTab === 'izin') {
+        renderIzin(mainEl, app, session, data, loadAndRender);
+      } else if (currentTab === 'profil') {
+        renderProfil(mainEl, app, session, data);
+      }
+    }
+
+    await loadAndRender();
+  }
+
+  global.ATS_PAGES = global.ATS_PAGES || {};
+  global.ATS_PAGES.siswa = { render: render };
+})(window);

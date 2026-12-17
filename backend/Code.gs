@@ -1,0 +1,991 @@
+/**
+ * Backend Google Apps Script + Google Sheets untuk Sistem Absensi ATS.
+ *
+ * Cara pasang:
+ * 1. Buat Google Spreadsheet baru di Google Drive.
+ * 2. Buka menu Extensions (Ekstensi) -> Apps Script.
+ * 3. Hapus isi Code.gs bawaan, lalu salin seluruh isi file ini ke Code.gs dan simpan.
+ * 4. Klik Deploy -> New deployment -> Type: Web app.
+ *    - Execute as: Me (Saya)
+ *    - Who has access: Anyone (Siapa saja)
+ * 5. Salin Web App URL (berakhiran /exec) dan masukkan ke js/config.js (GAS_WEBAPP_URL).
+ */
+
+var SHEET_NAMES = {
+  USERS: 'Users',
+  SESSIONS: 'Sessions',
+  ATTENDANCE: 'Attendance',
+  LEAVES: 'LeaveRequests',
+  CORRECTIONS: 'CorrectionLogs',
+  SETTINGS: 'Settings'
+};
+
+var HEADERS = {
+  Users: ['id', 'name', 'role', 'canAdmin', 'pin', 'initialPin', 'mustChangePin', 'active', 'boundDeviceId', 'kelas'],
+  Sessions: ['id', 'date', 'openedBy', 'openedAt', 'closedAt', 'status', 'closedBy'],
+  Attendance: ['id', 'sessionId', 'date', 'userId', 'status', 'checkInTime', 'checkOutTime', 'distanceMeter', 'note'],
+  LeaveRequests: ['id', 'userId', 'date', 'type', 'reason', 'proofName', 'proofDataUrl', 'status', 'createdAt', 'reviewedBy', 'reviewedAt'],
+  CorrectionLogs: ['id', 'changedBy', 'changedAt', 'studentId', 'date', 'oldValue', 'newValue', 'reason'],
+  Settings: ['key', 'value']
+};
+
+function doGet(e) {
+  ensureDatabase_();
+  return jsonOut_({
+    ok: true,
+    data: {
+      service: 'ATS Absensi Backend (Google Apps Script)',
+      status: 'online',
+      timestamp: new Date().toISOString()
+    }
+  });
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureDatabase_();
+    var bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    var req = JSON.parse(bodyText);
+    var action = req.action || '';
+    var payload = req.payload || {};
+    var result = dispatchAction_(action, payload);
+    return jsonOut_({ ok: true, data: result });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: err && err.message ? err.message : String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function jsonOut_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function formatDateISO_(date) {
+  var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
+  return Utilities.formatDate(date, tz, 'yyyy-MM-dd');
+}
+
+function formatTimeHM_(date) {
+  var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
+  return Utilities.formatDate(date, tz, 'HH:mm');
+}
+
+function getSs_() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function ensureDatabase_() {
+  var ss = getSs_();
+  var createdAny = false;
+  Object.keys(HEADERS).forEach(function (name) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      sheet.getRange(1, 1, 1, HEADERS[name].length).setValues([HEADERS[name]]);
+      sheet.setFrozenRows(1);
+      createdAny = true;
+    } else if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, HEADERS[name].length).setValues([HEADERS[name]]);
+      sheet.setFrozenRows(1);
+      createdAny = true;
+    }
+  });
+
+  if (createdAny || readAll_(SHEET_NAMES.USERS).length === 0) {
+    seedInitialData_();
+  }
+}
+
+function seedInitialData_() {
+  var ss = getSs_();
+  Object.keys(HEADERS).forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (sh.getLastRow() > 1) {
+      sh.getRange(2, 1, sh.getLastRow() - 1, HEADERS[name].length).clearContent();
+    }
+  });
+
+  var users = [
+    ['G001', 'Budi Santoso, S.Par.', 'guru', false, '654321', '654321', false, true, '', 'Pengampu Perhotelan'],
+    ['A001', 'Siti Rahmawati', 'admin', true, '654321', '654321', false, true, '', 'Tata Usaha / Admin'],
+    ['2026001', 'Ayu Lestari', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
+    ['2026002', 'Bagas Pratama', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
+    ['2026003', 'Citra Dewi', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
+    ['2026004', 'Dimas Saputra', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
+    ['2026005', 'Eka Putri', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A']
+  ];
+  appendRows_(SHEET_NAMES.USERS, users);
+
+  var settingsRows = [
+    ['schoolName', 'Akatsuki Tourism School'],
+    ['schoolLat', -8.670458],
+    ['schoolLng', 115.212629],
+    ['radiusMeter', 100],
+    ['jamMasuk', '08:00'],
+    ['batasTerlambat', '08:15'],
+    ['jamPulang', '16:00'],
+    ['activeQrCode', ''],
+    ['activeQrExpiresAt', 0]
+  ];
+  appendRows_(SHEET_NAMES.SETTINGS, settingsRows);
+}
+
+function readAll_(sheetName) {
+  var sh = getSs_().getSheetByName(sheetName);
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var headers = HEADERS[sheetName];
+  var values = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  return values.map(function (row, idx) {
+    var obj = { _row: idx + 2 };
+    headers.forEach(function (h, c) {
+      obj[h] = row[c];
+    });
+    return obj;
+  });
+}
+
+function appendRows_(sheetName, rows) {
+  if (!rows || !rows.length) return;
+  var sh = getSs_().getSheetByName(sheetName);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADERS[sheetName].length).setValues(rows);
+}
+
+function updateRow_(sheetName, rowIndex, obj) {
+  var sh = getSs_().getSheetByName(sheetName);
+  var headers = HEADERS[sheetName];
+  var rowValues = headers.map(function (h) {
+    return obj[h] !== undefined && obj[h] !== null ? obj[h] : '';
+  });
+  sh.getRange(rowIndex, 1, 1, headers.length).setValues([rowValues]);
+}
+
+function toBool_(val) {
+  return val === true || val === 'TRUE' || val === 'true' || val === 1;
+}
+
+function sanitizeUser_(u) {
+  return {
+    id: String(u.id),
+    name: String(u.name),
+    role: String(u.role),
+    canAdmin: toBool_(u.canAdmin),
+    mustChangePin: toBool_(u.mustChangePin),
+    active: toBool_(u.active),
+    boundDeviceId: u.boundDeviceId ? String(u.boundDeviceId) : null,
+    kelas: u.kelas ? String(u.kelas) : ''
+  };
+}
+
+function getSettingsMap_() {
+  var rows = readAll_(SHEET_NAMES.SETTINGS);
+  var map = {};
+  rows.forEach(function (r) {
+    map[String(r.key)] = r.value;
+  });
+  return {
+    schoolName: String(map.schoolName || 'Akatsuki Tourism School'),
+    schoolLat: Number(map.schoolLat || -8.670458),
+    schoolLng: Number(map.schoolLng || 115.212629),
+    radiusMeter: Number(map.radiusMeter || 100),
+    jamMasuk: String(map.jamMasuk || '08:00'),
+    batasTerlambat: String(map.batasTerlambat || '08:15'),
+    jamPulang: String(map.jamPulang || '16:00'),
+    activeQrCode: String(map.activeQrCode || ''),
+    activeQrExpiresAt: Number(map.activeQrExpiresAt || 0)
+  };
+}
+
+function setSettingKey_(key, value) {
+  var rows = readAll_(SHEET_NAMES.SETTINGS);
+  var found = rows.find(function (r) {
+    return String(r.key) === key;
+  });
+  if (found) {
+    updateRow_(SHEET_NAMES.SETTINGS, found._row, { key: key, value: value });
+  } else {
+    appendRows_(SHEET_NAMES.SETTINGS, [[key, value]]);
+  }
+}
+
+function calcDistanceMeter_(lat1, lng1, lat2, lng2) {
+  var R = 6371000;
+  var toRad = function (deg) {
+    return (deg * Math.PI) / 180;
+  };
+  var dLat = toRad(lat2 - lat1);
+  var dLng = toRad(lng2 - lng1);
+  var a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+function dispatchAction_(action, p) {
+  switch (action) {
+    case 'ping':
+      return { status: 'online', timestamp: new Date().toISOString() };
+    case 'resetDemoData':
+      seedInitialData_();
+      return true;
+    case 'login':
+      return handleLogin_(p);
+    case 'changePin':
+      return handleChangePin_(p);
+    case 'getSettings':
+      return getSettingsMap_();
+    case 'getStudentDashboardData':
+      return handleGetStudentDashboard_(p);
+    case 'submitStudentAttendance':
+      return handleSubmitStudentAttendance_(p);
+    case 'submitLeaveRequest':
+      return handleSubmitLeaveRequest_(p);
+    case 'getTeacherDashboardData':
+      return handleGetTeacherDashboard_(p);
+    case 'teacherCheckInOut':
+      return handleTeacherCheckInOut_(p);
+    case 'openSession':
+      return handleOpenSession_(p);
+    case 'rotateQrToken':
+      return handleRotateQrToken_(p);
+    case 'correctStudentStatus':
+      return handleCorrectStudentStatus_(p);
+    case 'closeSession':
+      return handleCloseSession_(p);
+    case 'getAdminDashboardData':
+      return handleGetAdminDashboard_();
+    case 'createUser':
+      return handleCreateUser_(p);
+    case 'updateUser':
+      return handleUpdateUser_(p);
+    case 'resetUserPin':
+      return handleResetUserPin_(p);
+    case 'resetUserDevice':
+      return handleResetUserDevice_(p);
+    case 'reviewLeaveRequest':
+      return handleReviewLeaveRequest_(p);
+    case 'getRecap':
+      return handleGetRecap_(p);
+    case 'updateSettings':
+      return handleUpdateSettings_(p);
+    default:
+      throw new Error('Aksi backend tidak dikenal: ' + action);
+  }
+}
+
+function handleLogin_(p) {
+  var id = String(p.id || '').trim().toUpperCase();
+  var pin = String(p.pin || '').trim();
+  if (!id || !pin) throw new Error('ID dan PIN wajib diisi.');
+
+  var users = readAll_(SHEET_NAMES.USERS);
+  var user = users.find(function (u) {
+    return String(u.id).toUpperCase() === id;
+  });
+  if (!user) throw new Error('ID tidak ditemukan. Periksa kembali ID Anda.');
+  if (!toBool_(user.active)) throw new Error('Akun Anda sedang dinonaktifkan. Hubungi Admin.');
+  if (String(user.pin) !== pin) throw new Error('PIN salah. Silakan coba lagi.');
+
+  if (String(user.role) === 'siswa' && p.deviceId) {
+    if (!user.boundDeviceId) {
+      user.boundDeviceId = p.deviceId;
+      updateRow_(SHEET_NAMES.USERS, user._row, user);
+    } else if (String(user.boundDeviceId) !== String(p.deviceId)) {
+      throw new Error('Akun ini terikat ke perangkat lain (' + user.boundDeviceId + '). Minta Admin untuk reset ikatan HP.');
+    }
+  }
+
+  return {
+    user: sanitizeUser_(user),
+    activeViewRole: String(user.role)
+  };
+}
+
+function handleChangePin_(p) {
+  var users = readAll_(SHEET_NAMES.USERS);
+  var user = users.find(function (u) {
+    return String(u.id) === String(p.userId);
+  });
+  if (!user) throw new Error('Akun tidak ditemukan.');
+  if (String(p.oldPin || '').trim() !== String(user.pin)) throw new Error('PIN lama tidak sesuai.');
+
+  var cleanNew = String(p.newPin || '').trim();
+  if (!/^\d{6}$/.test(cleanNew)) throw new Error('PIN baru harus terdiri dari tepat 6 angka.');
+  if (cleanNew === String(user.pin)) throw new Error('PIN baru harus berbeda dari PIN sebelumnya.');
+  if (user.initialPin && cleanNew === String(user.initialPin)) {
+    throw new Error('PIN baru tidak boleh sama dengan PIN awal.');
+  }
+
+  user.pin = cleanNew;
+  user.mustChangePin = false;
+  updateRow_(SHEET_NAMES.USERS, user._row, user);
+  return sanitizeUser_(user);
+}
+
+function handleGetStudentDashboard_(p) {
+  var todayDate = formatDateISO_(new Date());
+  var monthPrefix = todayDate.slice(0, 7);
+  var settings = getSettingsMap_();
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var leaves = readAll_(SHEET_NAMES.LEAVES);
+
+  var todaySession = sessions.find(function (s) {
+    return String(s.date) === todayDate;
+  }) || null;
+
+  var userHistory = attendance
+    .filter(function (a) {
+      return String(a.userId) === String(p.userId);
+    })
+    .sort(function (a, b) {
+      return String(a.date) < String(b.date) ? 1 : -1;
+    });
+
+  var todayRecord = userHistory.find(function (a) {
+    return String(a.date) === todayDate;
+  }) || null;
+
+  var counts = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+  var monthRecords = userHistory.filter(function (a) {
+    return String(a.date).indexOf(monthPrefix) === 0;
+  });
+  monthRecords.forEach(function (r) {
+    if (counts.hasOwnProperty(r.status)) counts[r.status]++;
+  });
+
+  var monthSessionCount = sessions.filter(function (s) {
+    return String(s.date).indexOf(monthPrefix) === 0;
+  }).length;
+  var totalForPct = Math.max(monthSessionCount, monthRecords.length);
+  var percentage = totalForPct > 0 ? Math.round(((counts.Hadir + counts.Terlambat) / totalForPct) * 100) : 0;
+
+  var userLeaves = leaves
+    .filter(function (lr) {
+      return String(lr.userId) === String(p.userId);
+    })
+    .sort(function (a, b) {
+      return String(a.createdAt) < String(b.createdAt) ? 1 : -1;
+    });
+
+  return {
+    settings: settings,
+    todayDate: todayDate,
+    todaySession: todaySession,
+    todayRecord: todayRecord,
+    monthSummary: {
+      counts: counts,
+      totalSessions: totalForPct,
+      percentage: percentage
+    },
+    history: userHistory,
+    leaveRequests: userLeaves,
+    deviceId: p.deviceId || ''
+  };
+}
+
+function handleSubmitStudentAttendance_(p) {
+  var users = readAll_(SHEET_NAMES.USERS);
+  var user = users.find(function (u) {
+    return String(u.id) === String(p.userId);
+  });
+  if (!user || !toBool_(user.active)) throw new Error('Akun tidak aktif atau tidak ditemukan.');
+
+  var now = new Date();
+  var todayDate = formatDateISO_(now);
+  var timeStr = formatTimeHM_(now);
+  var settings = getSettingsMap_();
+  var demo = p.demoOutcome || '';
+
+  if (demo === 'di_luar_lokasi') {
+    throw new Error('[Mode Demo] Di luar lokasi sekolah. Jarak Anda ' + (settings.radiusMeter + 145) + ' m (maksimal ' + settings.radiusMeter + ' m).');
+  }
+  if (demo === 'qr_kedaluwarsa') {
+    throw new Error('[Mode Demo] Kode QR sudah kedaluwarsa (lebih dari 30 detik). Pindai QR terbaru di layar Guru.');
+  }
+  if (demo === 'sudah_absen') {
+    throw new Error('[Mode Demo] Anda sudah melakukan Absen Masuk pada sesi hari ini.');
+  }
+
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var todaySession = sessions.find(function (s) {
+    return String(s.date) === todayDate;
+  });
+
+  if (demo === 'berhasil' || demo === 'terlambat') {
+    if (!todaySession || String(todaySession.status) !== 'open') {
+      var newSes = ['SES-' + todayDate, todayDate, 'G001', now.toISOString(), '', 'open', ''];
+      appendRows_(SHEET_NAMES.SESSIONS, [newSes]);
+      todaySession = { id: 'SES-' + todayDate, date: todayDate, status: 'open' };
+    }
+  }
+
+  if (!todaySession || String(todaySession.status) !== 'open') {
+    throw new Error('Sesi absensi hari ini belum dibuka oleh Guru.');
+  }
+
+  if (user.boundDeviceId && p.deviceId && String(user.boundDeviceId) !== String(p.deviceId)) {
+    throw new Error('Perangkat tidak cocok dengan HP terikat (' + user.boundDeviceId + ').');
+  }
+
+  var distanceMeter = 18;
+  if (!demo) {
+    if (!p.qrPayload) throw new Error('Silakan pindai QR terlebih dahulu (atau gunakan Simulasi pindai QR).');
+    if (p.qrPayload !== 'SIMULASI_QR_VALID') {
+      if (!settings.activeQrCode || String(p.qrPayload) !== settings.activeQrCode || Date.now() > settings.activeQrExpiresAt) {
+        throw new Error('QR tidak valid atau sudah kedaluwarsa. Pindai QR terbaru di layar Guru.');
+      }
+    }
+    if (typeof p.lat !== 'number' || typeof p.lng !== 'number') throw new Error('Lokasi GPS tidak tersedia.');
+    distanceMeter = calcDistanceMeter_(p.lat, p.lng, settings.schoolLat, settings.schoolLng);
+    if (distanceMeter > settings.radiusMeter) {
+      throw new Error('Anda berada di luar radius sekolah (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m).');
+    }
+  }
+
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var existing = attendance.find(function (a) {
+    return String(a.userId) === String(user.id) && String(a.date) === todayDate;
+  });
+
+  if (p.action === 'masuk') {
+    if (existing && existing.checkInTime && !demo) {
+      throw new Error('Anda sudah melakukan Absen Masuk pada sesi ini.');
+    }
+    var status = 'Hadir';
+    var recTime = timeStr;
+    if (demo === 'terlambat') {
+      status = 'Terlambat';
+      recTime = '08:25';
+    } else if (demo === 'berhasil') {
+      status = 'Hadir';
+      recTime = '07:55';
+    } else if (timeStr > settings.batasTerlambat) {
+      status = 'Terlambat';
+    }
+
+    var recObj = {
+      id: 'ATT-' + todayDate + '-' + user.id,
+      sessionId: todaySession.id,
+      date: todayDate,
+      userId: user.id,
+      status: status,
+      checkInTime: recTime,
+      checkOutTime: existing ? existing.checkOutTime : '',
+      distanceMeter: distanceMeter,
+      note: demo ? 'Dicatat via Mode Demo (' + demo + ')' : ''
+    };
+    if (existing) {
+      updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, recObj);
+    } else {
+      appendRows_(SHEET_NAMES.ATTENDANCE, [[
+        recObj.id, recObj.sessionId, recObj.date, recObj.userId, recObj.status,
+        recObj.checkInTime, recObj.checkOutTime, recObj.distanceMeter, recObj.note
+      ]]);
+    }
+    return {
+      message: 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
+      record: recObj,
+      distanceMeter: distanceMeter
+    };
+  }
+
+  if (p.action === 'pulang') {
+    if (!existing || !existing.checkInTime) {
+      throw new Error('Absen Pulang hanya bisa dilakukan setelah Absen Masuk.');
+    }
+    if (existing.checkOutTime && !demo) {
+      throw new Error('Anda sudah melakukan Absen Pulang pada sesi ini.');
+    }
+    existing.checkOutTime = demo === 'berhasil' ? '16:05' : timeStr;
+    updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, existing);
+    return {
+      message: 'Absen Pulang berhasil dicatat pada ' + existing.checkOutTime + '.',
+      record: existing,
+      distanceMeter: distanceMeter
+    };
+  }
+
+  throw new Error('Aksi absensi tidak dikenal.');
+}
+
+function handleSubmitLeaveRequest_(p) {
+  var date = String(p.date || '').trim();
+  var type = p.type === 'Sakit' ? 'Sakit' : 'Izin';
+  var reason = String(p.reason || '').trim();
+  if (!date) throw new Error('Tanggal izin/sakit wajib diisi.');
+  if (!reason) throw new Error('Alasan wajib diisi.');
+
+  var id = 'IZN-' + String(Date.now()).slice(-6);
+  var createdAt = new Date().toISOString();
+  appendRows_(SHEET_NAMES.LEAVES, [[
+    id, p.userId, date, type, reason, p.proofName || '', p.proofDataUrl || '', 'Menunggu', createdAt, '', ''
+  ]]);
+  return { id: id, status: 'Menunggu' };
+}
+
+function handleGetTeacherDashboard_(p) {
+  var todayDate = formatDateISO_(new Date());
+  var settings = getSettingsMap_();
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var users = readAll_(SHEET_NAMES.USERS);
+
+  var todaySession = sessions.find(function (s) {
+    return String(s.date) === todayDate;
+  }) || null;
+
+  var teacherRecord = attendance.find(function (a) {
+    return String(a.userId) === String(p.teacherId) && String(a.date) === todayDate;
+  }) || null;
+
+  var students = users
+    .filter(function (u) {
+      return String(u.role) === 'siswa' && toBool_(u.active);
+    })
+    .map(function (s) {
+      var att = attendance.find(function (a) {
+        return String(a.userId) === String(s.id) && String(a.date) === todayDate;
+      }) || null;
+      return { id: String(s.id), name: String(s.name), kelas: String(s.kelas), attendance: att };
+    });
+
+  var sessionHistory = sessions
+    .slice()
+    .sort(function (a, b) {
+      return String(a.date) < String(b.date) ? 1 : -1;
+    })
+    .map(function (ses) {
+      var recs = attendance.filter(function (a) {
+        return String(a.date) === String(ses.date) && String(a.userId) !== String(p.teacherId);
+      });
+      var sum = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+      recs.forEach(function (r) {
+        if (sum.hasOwnProperty(r.status)) sum[r.status]++;
+      });
+      ses.summary = sum;
+      return ses;
+    });
+
+  return {
+    settings: settings,
+    todayDate: todayDate,
+    todaySession: todaySession,
+    teacherRecord: teacherRecord,
+    students: students,
+    sessionHistory: sessionHistory
+  };
+}
+
+function handleTeacherCheckInOut_(p) {
+  var now = new Date();
+  var todayDate = formatDateISO_(now);
+  var timeStr = formatTimeHM_(now);
+  var settings = getSettingsMap_();
+  if (typeof p.lat !== 'number' || typeof p.lng !== 'number') throw new Error('Lokasi GPS tidak tersedia.');
+  var dist = calcDistanceMeter_(p.lat, p.lng, settings.schoolLat, settings.schoolLng);
+
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var existing = attendance.find(function (a) {
+    return String(a.userId) === String(p.teacherId) && String(a.date) === todayDate;
+  });
+
+  if (p.action === 'masuk') {
+    if (existing && existing.checkInTime) throw new Error('Anda sudah Absen Masuk hari ini.');
+    var status = timeStr > settings.batasTerlambat ? 'Terlambat' : 'Hadir';
+    var rec = {
+      id: 'ATT-' + todayDate + '-' + p.teacherId,
+      sessionId: 'SES-' + todayDate,
+      date: todayDate,
+      userId: p.teacherId,
+      status: status,
+      checkInTime: timeStr,
+      checkOutTime: '',
+      distanceMeter: dist,
+      note: ''
+    };
+    if (existing) updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, rec);
+    else appendRows_(SHEET_NAMES.ATTENDANCE, [[rec.id, rec.sessionId, rec.date, rec.userId, rec.status, rec.checkInTime, '', dist, '']]);
+    return { message: 'Absen Masuk guru tercatat (' + status + '). Jarak: ' + dist + ' m.', record: rec };
+  }
+
+  if (p.action === 'pulang') {
+    if (!existing || !existing.checkInTime) throw new Error('Absen Pulang hanya bisa setelah Absen Masuk.');
+    if (existing.checkOutTime) throw new Error('Anda sudah Absen Pulang hari ini.');
+    existing.checkOutTime = timeStr;
+    updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, existing);
+    return { message: 'Absen Pulang guru tercatat pukul ' + timeStr + '.', record: existing };
+  }
+
+  throw new Error('Aksi tidak valid.');
+}
+
+function handleOpenSession_(p) {
+  var now = new Date();
+  var todayDate = formatDateISO_(now);
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var existing = sessions.find(function (s) {
+    return String(s.date) === todayDate;
+  });
+  if (existing && String(existing.status) === 'closed') {
+    throw new Error('Sesi hari ini sudah ditutup dan tidak dapat dibuka ulang.');
+  }
+  if (existing && String(existing.status) === 'open') {
+    return existing;
+  }
+
+  var id = 'SES-' + todayDate;
+  var openedAt = now.toISOString();
+  appendRows_(SHEET_NAMES.SESSIONS, [[id, todayDate, p.teacherId, openedAt, '', 'open', '']]);
+  handleRotateQrToken_(p);
+  return { id: id, date: todayDate, openedBy: p.teacherId, openedAt: openedAt, status: 'open' };
+}
+
+function handleRotateQrToken_(p) {
+  var todayDate = formatDateISO_(new Date());
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var existing = sessions.find(function (s) {
+    return String(s.date) === todayDate && String(s.status) === 'open';
+  });
+  if (!existing) throw new Error('Buka sesi terlebih dahulu sebelum menampilkan QR.');
+
+  var code = 'ATS-' + todayDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+  var expiresAt = Date.now() + 30000;
+  setSettingKey_('activeQrCode', code);
+  setSettingKey_('activeQrExpiresAt', expiresAt);
+  return { code: code, expiresAt: expiresAt };
+}
+
+function handleCorrectStudentStatus_(p) {
+  var reason = String(p.reason || '').trim();
+  if (!reason) throw new Error('Alasan koreksi wajib diisi.');
+  var allowed = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa'];
+  if (allowed.indexOf(p.newStatus) === -1) throw new Error('Status tidak valid.');
+
+  var users = readAll_(SHEET_NAMES.USERS);
+  var teacher = users.find(function (u) {
+    return String(u.id) === String(p.teacherId);
+  });
+
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var existing = attendance.find(function (a) {
+    return String(a.userId) === String(p.studentId) && String(a.date) === String(p.date);
+  });
+
+  var oldStatus = existing ? String(existing.status) : 'Belum Absen';
+  if (existing) {
+    existing.status = p.newStatus;
+    existing.note = 'Koreksi: ' + reason;
+    updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, existing);
+  } else {
+    appendRows_(SHEET_NAMES.ATTENDANCE, [[
+      'ATT-' + p.date + '-' + p.studentId, 'SES-' + p.date, p.date, p.studentId,
+      p.newStatus, '', '', '', 'Koreksi: ' + reason
+    ]]);
+  }
+
+  appendRows_(SHEET_NAMES.CORRECTIONS, [[
+    'COR-' + String(Date.now()).slice(-6),
+    teacher ? teacher.name + ' (' + teacher.id + ')' : p.teacherId,
+    new Date().toISOString(),
+    p.studentId,
+    p.date,
+    oldStatus,
+    p.newStatus,
+    reason
+  ]]);
+  return true;
+}
+
+function handleCloseSession_(p) {
+  var todayDate = formatDateISO_(new Date());
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var ses = sessions.find(function (s) {
+    return String(s.date) === todayDate && String(s.status) === 'open';
+  });
+  if (!ses) throw new Error('Tidak ada sesi aktif yang bisa ditutup.');
+
+  var users = readAll_(SHEET_NAMES.USERS);
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var leaves = readAll_(SHEET_NAMES.LEAVES);
+
+  var activeStudents = users.filter(function (u) {
+    return String(u.role) === 'siswa' && toBool_(u.active);
+  });
+
+  var alpaCount = 0;
+  var rowsToAdd = [];
+  activeStudents.forEach(function (stu) {
+    var hasAtt = attendance.some(function (a) {
+      return String(a.userId) === String(stu.id) && String(a.date) === todayDate;
+    });
+    if (!hasAtt) {
+      var approved = leaves.find(function (lr) {
+        return String(lr.userId) === String(stu.id) && String(lr.date) === todayDate && String(lr.status) === 'Disetujui';
+      });
+      var finalStatus = approved ? String(approved.type) : 'Alpa';
+      if (finalStatus === 'Alpa') alpaCount++;
+      rowsToAdd.push([
+        'ATT-' + todayDate + '-' + stu.id,
+        ses.id,
+        todayDate,
+        stu.id,
+        finalStatus,
+        '',
+        '',
+        '',
+        approved ? 'Otomatis dari izin disetujui' : 'Otomatis Alpa saat tutup sesi'
+      ]);
+    }
+  });
+  appendRows_(SHEET_NAMES.ATTENDANCE, rowsToAdd);
+
+  ses.status = 'closed';
+  ses.closedAt = new Date().toISOString();
+  ses.closedBy = p.teacherId;
+  updateRow_(SHEET_NAMES.SESSIONS, ses._row, ses);
+  setSettingKey_('activeQrCode', '');
+  setSettingKey_('activeQrExpiresAt', 0);
+
+  return { session: ses, alpaCount: alpaCount };
+}
+
+function handleGetAdminDashboard_() {
+  var todayDate = formatDateISO_(new Date());
+  var users = readAll_(SHEET_NAMES.USERS);
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var leaves = readAll_(SHEET_NAMES.LEAVES);
+  var corrections = readAll_(SHEET_NAMES.CORRECTIONS);
+  var settings = getSettingsMap_();
+
+  var todaySession = sessions.find(function (s) {
+    return String(s.date) === todayDate;
+  }) || null;
+
+  var activeStudents = users.filter(function (u) {
+    return String(u.role) === 'siswa' && toBool_(u.active);
+  });
+
+  var counts = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+  activeStudents.forEach(function (stu) {
+    var rec = attendance.find(function (a) {
+      return String(a.userId) === String(stu.id) && String(a.date) === todayDate;
+    });
+    if (rec && counts.hasOwnProperty(rec.status)) counts[rec.status]++;
+  });
+
+  var userMap = {};
+  users.forEach(function (u) {
+    userMap[String(u.id)] = u;
+  });
+
+  var attendanceList = attendance
+    .slice()
+    .sort(function (a, b) {
+      return String(a.date) < String(b.date) ? 1 : -1;
+    })
+    .map(function (a) {
+      var u = userMap[String(a.userId)];
+      a.userName = u ? String(u.name) : String(a.userId);
+      a.userRole = u ? String(u.role) : '-';
+      return a;
+    });
+
+  var leaveRequests = leaves
+    .slice()
+    .sort(function (a, b) {
+      return String(a.createdAt) < String(b.createdAt) ? 1 : -1;
+    })
+    .map(function (lr) {
+      var u = userMap[String(lr.userId)];
+      lr.userName = u ? String(u.name) : String(lr.userId);
+      lr.userKelas = u ? String(u.kelas) : '';
+      return lr;
+    });
+
+  var pendingLeavesCount = leaveRequests.filter(function (lr) {
+    return String(lr.status) === 'Menunggu';
+  }).length;
+
+  return {
+    todayDate: todayDate,
+    todaySession: todaySession,
+    totalActiveStudents: activeStudents.length,
+    todayCounts: counts,
+    pendingLeavesCount: pendingLeavesCount,
+    users: users.map(sanitizeUser_),
+    attendanceList: attendanceList,
+    leaveRequests: leaveRequests,
+    correctionLogs: corrections.slice().reverse(),
+    settings: settings
+  };
+}
+
+function handleCreateUser_(p) {
+  var id = String(p.id || '').trim().toUpperCase();
+  var name = String(p.name || '').trim();
+  var role = p.role === 'guru' ? 'guru' : p.role === 'admin' ? 'admin' : 'siswa';
+  var kelas = String(p.kelas || '').trim();
+  var pin = String(p.pin || '').trim() || (role === 'siswa' ? '123456' : '654321');
+
+  if (!id || !name) throw new Error('ID dan Nama wajib diisi.');
+  if (!/^\d{6}$/.test(pin)) throw new Error('PIN awal harus terdiri dari 6 angka.');
+
+  var users = readAll_(SHEET_NAMES.USERS);
+  if (users.some(function (u) { return String(u.id).toUpperCase() === id; })) {
+    throw new Error('ID ' + id + ' sudah terdaftar.');
+  }
+
+  var row = [
+    id, name, role, role === 'admin', pin, pin, role === 'siswa', true, '',
+    kelas || (role === 'siswa' ? 'XII Perhotelan A' : 'Pengampu')
+  ];
+  appendRows_(SHEET_NAMES.USERS, [row]);
+  return sanitizeUser_({ id: id, name: name, role: role, canAdmin: role === 'admin', mustChangePin: role === 'siswa', active: true, boundDeviceId: '', kelas: row[9] });
+}
+
+function handleUpdateUser_(p) {
+  var users = readAll_(SHEET_NAMES.USERS);
+  var user = users.find(function (u) {
+    return String(u.id) === String(p.id);
+  });
+  if (!user) throw new Error('Pengguna tidak ditemukan.');
+  if (p.name !== undefined) {
+    var cleanName = String(p.name).trim();
+    if (!cleanName) throw new Error('Nama tidak boleh kosong.');
+    user.name = cleanName;
+  }
+  if (p.kelas !== undefined) user.kelas = String(p.kelas).trim();
+  if (p.role !== undefined && ['siswa', 'guru', 'admin'].indexOf(p.role) !== -1) {
+    user.role = p.role;
+    user.canAdmin = p.role === 'admin';
+  }
+  if (typeof p.active === 'boolean') user.active = p.active;
+  updateRow_(SHEET_NAMES.USERS, user._row, user);
+  return sanitizeUser_(user);
+}
+
+function handleResetUserPin_(p) {
+  var users = readAll_(SHEET_NAMES.USERS);
+  var user = users.find(function (u) {
+    return String(u.id) === String(p.userId);
+  });
+  if (!user) throw new Error('Pengguna tidak ditemukan.');
+  var defaultPin = String(user.role) === 'siswa' ? '123456' : '654321';
+  user.pin = defaultPin;
+  user.initialPin = defaultPin;
+  user.mustChangePin = String(user.role) === 'siswa';
+  updateRow_(SHEET_NAMES.USERS, user._row, user);
+  return defaultPin;
+}
+
+function handleResetUserDevice_(p) {
+  var users = readAll_(SHEET_NAMES.USERS);
+  var user = users.find(function (u) {
+    return String(u.id) === String(p.userId);
+  });
+  if (!user) throw new Error('Pengguna tidak ditemukan.');
+  user.boundDeviceId = '';
+  updateRow_(SHEET_NAMES.USERS, user._row, user);
+  return true;
+}
+
+function handleReviewLeaveRequest_(p) {
+  var leaves = readAll_(SHEET_NAMES.LEAVES);
+  var req = leaves.find(function (lr) {
+    return String(lr.id) === String(p.requestId);
+  });
+  if (!req) throw new Error('Pengajuan izin tidak ditemukan.');
+  if (p.status !== 'Disetujui' && p.status !== 'Ditolak') throw new Error('Status persetujuan tidak valid.');
+
+  req.status = p.status;
+  req.reviewedBy = p.reviewerId;
+  req.reviewedAt = new Date().toISOString();
+  updateRow_(SHEET_NAMES.LEAVES, req._row, req);
+
+  if (p.status === 'Disetujui') {
+    var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+    var exists = attendance.some(function (a) {
+      return String(a.userId) === String(req.userId) && String(a.date) === String(req.date);
+    });
+    if (!exists) {
+      appendRows_(SHEET_NAMES.ATTENDANCE, [[
+        'ATT-' + req.date + '-' + req.userId, 'SES-' + req.date, req.date, req.userId,
+        req.type, '', '', '', 'Izin disetujui: ' + req.reason
+      ]]);
+    }
+  }
+  return req;
+}
+
+function handleGetRecap_(p) {
+  var startDate = p.startDate || '';
+  var endDate = p.endDate || '';
+  var targetUserId = p.userId || 'ALL';
+  var users = readAll_(SHEET_NAMES.USERS);
+  var sessions = readAll_(SHEET_NAMES.SESSIONS);
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+
+  var targetUsers = users.filter(function (u) {
+    if (String(u.role) !== 'siswa') return false;
+    if (targetUserId !== 'ALL') return String(u.id) === String(targetUserId);
+    return true;
+  });
+
+  var filteredSessions = sessions.filter(function (s) {
+    if (startDate && String(s.date) < startDate) return false;
+    if (endDate && String(s.date) > endDate) return false;
+    return true;
+  });
+
+  var totalSessions = filteredSessions.length;
+  var rows = targetUsers.map(function (u) {
+    var recs = attendance.filter(function (a) {
+      if (String(a.userId) !== String(u.id)) return false;
+      if (startDate && String(a.date) < startDate) return false;
+      if (endDate && String(a.date) > endDate) return false;
+      return true;
+    });
+    var c = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+    recs.forEach(function (r) {
+      if (c.hasOwnProperty(r.status)) c[r.status]++;
+    });
+    var denom = Math.max(totalSessions, recs.length);
+    var pct = denom > 0 ? Math.round(((c.Hadir + c.Terlambat) / denom) * 100) : 0;
+    return {
+      id: String(u.id),
+      name: String(u.name),
+      kelas: String(u.kelas),
+      Hadir: c.Hadir,
+      Terlambat: c.Terlambat,
+      Izin: c.Izin,
+      Sakit: c.Sakit,
+      Alpa: c.Alpa,
+      totalSessions: denom,
+      percentage: pct
+    };
+  });
+
+  return { rows: rows, totalSessions: totalSessions };
+}
+
+function handleUpdateSettings_(p) {
+  var lat = Number(p.schoolLat);
+  var lng = Number(p.schoolLng);
+  var radius = Number(p.radiusMeter);
+  if (isNaN(lat) || isNaN(lng)) throw new Error('Koordinat sekolah tidak valid.');
+  if (isNaN(radius) || radius < 10) throw new Error('Radius minimal 10 meter.');
+
+  setSettingKey_('schoolLat', Number(lat.toFixed(6)));
+  setSettingKey_('schoolLng', Number(lng.toFixed(6)));
+  setSettingKey_('radiusMeter', Math.round(radius));
+  setSettingKey_('jamMasuk', String(p.jamMasuk || '08:00'));
+  setSettingKey_('batasTerlambat', String(p.batasTerlambat || '08:15'));
+  setSettingKey_('jamPulang', String(p.jamPulang || '16:00'));
+  return getSettingsMap_();
+}
