@@ -52,6 +52,15 @@
   }
 
   async function handleLogout() {
+    if (currentSession && !currentSession.user.mustChangePin) {
+      var ok = await showConfirm({
+        title: 'Keluar dari Akun?',
+        message: 'Anda akan keluar dari sesi saat ini dan kembali ke halaman masuk.',
+        confirmText: 'Ya, Keluar',
+        danger: true
+      });
+      if (!ok) return;
+    }
     await global.ATS_API.logout();
     currentSession = null;
     showToast('Anda telah keluar.');

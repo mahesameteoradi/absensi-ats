@@ -483,6 +483,15 @@
       btn.addEventListener('click', async function () {
         var uid = btn.getAttribute('data-id');
         var currentlyActive = btn.getAttribute('data-active') === '1';
+        var ok = await app.showConfirm({
+          title: currentlyActive ? 'Nonaktifkan Akun?' : 'Aktifkan Akun?',
+          message: currentlyActive
+            ? 'Akun ' + uid + ' tidak akan bisa login selama dinonaktifkan.'
+            : 'Akun ' + uid + ' akan diaktifkan kembali dan bisa login.',
+          confirmText: currentlyActive ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan',
+          danger: currentlyActive
+        });
+        if (!ok) return;
         await global.ATS_API.updateUser({ id: uid, active: !currentlyActive });
         app.showToast('Status akun ' + uid + ' diperbarui.', 'success');
         await refresh();
@@ -613,6 +622,12 @@
 
     contentEl.querySelectorAll('.btn-approve-izin').forEach(function (btn) {
       btn.addEventListener('click', async function () {
+        var ok = await app.showConfirm({
+          title: 'Setujui Pengajuan Izin?',
+          message: 'Status kehadiran siswa pada tanggal tersebut akan tercatat sesuai izin/sakit.',
+          confirmText: 'Ya, Setujui'
+        });
+        if (!ok) return;
         await global.ATS_API.reviewLeaveRequest({
           requestId: btn.getAttribute('data-id'),
           status: 'Disetujui',
@@ -625,6 +640,13 @@
 
     contentEl.querySelectorAll('.btn-reject-izin').forEach(function (btn) {
       btn.addEventListener('click', async function () {
+        var ok = await app.showConfirm({
+          title: 'Tolak Pengajuan Izin?',
+          message: 'Pengajuan izin ini akan ditandai sebagai Ditolak.',
+          confirmText: 'Ya, Tolak',
+          danger: true
+        });
+        if (!ok) return;
         await global.ATS_API.reviewLeaveRequest({
           requestId: btn.getAttribute('data-id'),
           status: 'Ditolak',
