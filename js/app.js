@@ -71,6 +71,21 @@
     renderRoute();
   }
 
+  function renderLogoHtml(wrapClass) {
+    var onErr =
+      "var f=['logo.jpeg','logo.png'];var i=Number(this.dataset.try||0);if(i<f.length){this.dataset.try=i+1;this.src=f[i];}else{this.style.display='none';this.nextElementSibling.style.display='inline';}";
+    return (
+      '<div class="' +
+      wrapClass +
+      '">' +
+      '<img src="logo.jpg" alt="Logo ATS" class="brand-logo-img" onerror="' +
+      onErr +
+      '" />' +
+      '<span class="brand-logo-fallback" style="display:none;">ATS</span>' +
+      '</div>'
+    );
+  }
+
   function renderHeader(session, activeSection) {
     var user = session.user;
 
@@ -78,10 +93,7 @@
       '<header class="top-header">' +
       '  <div class="top-header-inner">' +
       '    <div class="brand">' +
-      '      <div class="brand-logo-wrap">' +
-      '        <img src="logo.png" alt="Logo ATS" class="brand-logo-img" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
-      '        <span class="brand-logo-fallback" style="display:none;">ATS</span>' +
-      '      </div>' +
+      renderLogoHtml('brand-logo-wrap') +
       '      <div class="brand-text">' +
       '        <span class="brand-title">Akatsuki Tourism School</span>' +
       '        <span class="brand-subtitle">' +
@@ -104,10 +116,7 @@
       '<header class="top-header">' +
       '  <div class="top-header-inner">' +
       '    <div class="brand">' +
-      '      <div class="brand-logo-wrap">' +
-      '        <img src="logo.png" alt="Logo ATS" class="brand-logo-img" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
-      '        <span class="brand-logo-fallback" style="display:none;">ATS</span>' +
-      '      </div>' +
+      renderLogoHtml('brand-logo-wrap') +
       '      <div class="brand-text">' +
       '        <span class="brand-title">Akatsuki Tourism School</span>' +
       '        <span class="brand-subtitle">Sistem Absensi</span>' +
@@ -261,6 +270,7 @@
   var appController = {
     escapeHtml: escapeHtml,
     showToast: showToast,
+    renderLogoHtml: renderLogoHtml,
     renderPinInput: renderPinInput,
     bindPinToggles: bindPinToggles,
     navigateToDefaultRole: navigateToDefaultRole,

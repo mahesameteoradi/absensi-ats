@@ -4,24 +4,12 @@
 (function (global) {
   'use strict';
 
-  function renderLogoHtml(wrapClass) {
-    return (
-      '<div class="' +
-      wrapClass +
-      '">' +
-      '<img src="logo.png" alt="Logo ATS" class="brand-logo-img" ' +
-      'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
-      '<span class="brand-logo-fallback" style="display:none;">ATS</span>' +
-      '</div>'
-    );
-  }
-
   function renderLogin(container, app) {
     container.innerHTML =
       '<main class="auth-container">' +
       '  <section class="auth-card">' +
       '    <div class="auth-brand">' +
-      renderLogoHtml('auth-logo-wrap') +
+      app.renderLogoHtml('auth-logo-wrap') +
       '      <h1 class="auth-title">Akatsuki Tourism School</h1>' +
       '      <p class="muted" style="margin:0;">Sistem Absensi Siswa &amp; Guru</p>' +
       '    </div>' +
@@ -84,7 +72,7 @@
       '<main class="auth-container">' +
       '  <section class="auth-card">' +
       '    <div class="auth-brand">' +
-      renderLogoHtml('auth-logo-wrap') +
+      app.renderLogoHtml('auth-logo-wrap') +
       '      <h1 class="auth-title">Wajib Ganti PIN</h1>' +
       '      <p class="muted" style="margin:0;">Halo, <strong>' +
       app.escapeHtml(user.name) +
