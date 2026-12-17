@@ -450,7 +450,13 @@
     contentEl.querySelectorAll('.btn-reset-pin').forEach(function (btn) {
       btn.addEventListener('click', async function () {
         var uid = btn.getAttribute('data-id');
-        if (!global.confirm('Reset PIN akun ' + uid + ' ke PIN awal?')) return;
+        var ok = await app.showConfirm({
+          title: 'Reset PIN Pengguna?',
+          message: 'PIN akun ' + uid + ' akan dikembalikan ke PIN awal.',
+          confirmText: 'Ya, Reset PIN',
+          danger: true
+        });
+        if (!ok) return;
         var pin = await global.ATS_API.resetUserPin(uid);
         app.showToast('PIN ' + uid + ' direset ke ' + pin + '.', 'success');
         await refresh();
@@ -460,7 +466,13 @@
     contentEl.querySelectorAll('.btn-reset-hp').forEach(function (btn) {
       btn.addEventListener('click', async function () {
         var uid = btn.getAttribute('data-id');
-        if (!global.confirm('Lepas ikatan HP untuk akun ' + uid + '?')) return;
+        var ok = await app.showConfirm({
+          title: 'Reset Ikatan HP?',
+          message: 'Ikatan perangkat untuk akun ' + uid + ' akan dilepas agar siswa bisa login dari HP baru.',
+          confirmText: 'Ya, Lepas Ikatan HP',
+          danger: true
+        });
+        if (!ok) return;
         await global.ATS_API.resetUserDevice(uid);
         app.showToast('Ikatan HP ' + uid + ' berhasil direset.', 'success');
         await refresh();

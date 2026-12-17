@@ -63,7 +63,13 @@
       showToast('Hanya Admin yang dapat mereset data.', 'error');
       return;
     }
-    if (!global.confirm('Reset seluruh data ke kondisi awal?')) return;
+    var ok = await showConfirm({
+      title: 'Reset Seluruh Data?',
+      message: 'Semua akun baru, riwayat absensi, pengajuan izin, dan pengaturan akan dikembalikan ke kondisi awal.',
+      confirmText: 'Ya, Reset Data',
+      danger: true
+    });
+    if (!ok) return;
     await global.ATS_API.resetDemoData();
     currentSession = null;
     showToast('Data berhasil direset.', 'success');
@@ -267,9 +273,66 @@
     });
   }
 
+  function showConfirm(opts) {
+    var options = opts || {};
+    var title = options.title || 'Konfirmasi';
+    var message = options.message || 'Apakah Anda yakin?';
+    var confirmText = options.confirmText || 'Ya, Lanjutkan';
+    var cancelText = options.cancelText || 'Batal';
+    var btnClass = options.danger ? 'btn btn-danger' : 'btn btn-primary';
+
+    return new Promise(function (resolve) {
+      var backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML =
+        '<div class="modal-card" style="max-width:400px;" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">' +
+        '  <h3 id="confirm-modal-title" class="card-title" style="margin-top:0;">' +
+        escapeHtml(title) +
+        '</h3>' +
+        '  <p class="muted" style="margin:0 0 18px;">' +
+        escapeHtml(message) +
+        '</p>' +
+        '  <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">' +
+        '    <button type="button" id="confirm-btn-cancel" class="btn btn-outline">' +
+        escapeHtml(cancelText) +
+        '</button>' +
+        '    <button type="button" id="confirm-btn-ok" class="' +
+        btnClass +
+        '">' +
+        escapeHtml(confirmText) +
+        '</button>' +
+        '  </div>' +
+        '</div>';
+
+      document.body.appendChild(backdrop);
+
+      function cleanup(result) {
+        document.removeEventListener('keydown', onKeyDown);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        resolve(result);
+      }
+
+      function onKeyDown(e) {
+        if (e.key === 'Escape') cleanup(false);
+      }
+
+      document.addEventListener('keydown', onKeyDown);
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop) cleanup(false);
+      });
+      document.getElementById('confirm-btn-cancel').addEventListener('click', function () {
+        cleanup(false);
+      });
+      document.getElementById('confirm-btn-ok').addEventListener('click', function () {
+        cleanup(true);
+      });
+    });
+  }
+
   var appController = {
     escapeHtml: escapeHtml,
     showToast: showToast,
+    showConfirm: showConfirm,
     renderLogoHtml: renderLogoHtml,
     renderPinInput: renderPinInput,
     bindPinToggles: bindPinToggles,

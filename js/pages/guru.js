@@ -251,6 +251,12 @@
     var openBtn = document.getElementById('btn-open-session');
     if (openBtn) {
       openBtn.addEventListener('click', async function () {
+        var ok = await app.showConfirm({
+          title: 'Buka Sesi Absensi Hari Ini?',
+          message: 'Setelah sesi dibuka, siswa dapat mulai memindai QR dan mencatat absensi masuk.',
+          confirmText: 'Ya, Buka Sesi'
+        });
+        if (!ok) return;
         try {
           await global.ATS_API.openSession(session.user.id);
           app.showToast('Sesi hari ini dibuka.', 'success');
@@ -271,13 +277,13 @@
     var closeBtn = document.getElementById('btn-close-session');
     if (closeBtn) {
       closeBtn.addEventListener('click', async function () {
-        if (
-          !global.confirm(
-            'Tutup sesi hari ini? Siswa yang belum absen dan tanpa izin disetujui akan otomatis menjadi Alpa.'
-          )
-        ) {
-          return;
-        }
+        var ok = await app.showConfirm({
+          title: 'Tutup Sesi Hari Ini?',
+          message: 'Siswa yang belum absen dan tanpa izin disetujui akan otomatis menjadi Alpa.',
+          confirmText: 'Ya, Tutup Sesi',
+          danger: true
+        });
+        if (!ok) return;
         try {
           var res = await global.ATS_API.closeSession(session.user.id);
           app.showToast('Sesi ditutup. Otomatis Alpa: ' + res.alpaCount + ' siswa.', 'success');
