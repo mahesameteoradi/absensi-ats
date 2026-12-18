@@ -182,6 +182,19 @@ function sanitizeUser_(u) {
   };
 }
 
+function formatSettingTime_(val, fallback) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
+    return Utilities.formatDate(val, tz, 'HH:mm');
+  }
+  var s = String(val || '').trim();
+  var m = s.match(/^(\d{1,2}):(\d{2})/);
+  if (m) {
+    return m[1].padStart(2, '0') + ':' + m[2];
+  }
+  return fallback;
+}
+
 function getSettingsMap_() {
   var rows = readAll_(SHEET_NAMES.SETTINGS);
   var map = {};
@@ -193,9 +206,9 @@ function getSettingsMap_() {
     schoolLat: Number(map.schoolLat || -8.670458),
     schoolLng: Number(map.schoolLng || 115.212629),
     radiusMeter: Number(map.radiusMeter || 100),
-    jamMasuk: String(map.jamMasuk || '08:00'),
-    batasTerlambat: String(map.batasTerlambat || '08:15'),
-    jamPulang: String(map.jamPulang || '12:00'),
+    jamMasuk: formatSettingTime_(map.jamMasuk, '08:00'),
+    batasTerlambat: formatSettingTime_(map.batasTerlambat, '08:15'),
+    jamPulang: formatSettingTime_(map.jamPulang, '12:00'),
     batasAlpa: Number(map.batasAlpa != null && map.batasAlpa !== '' ? map.batasAlpa : 2),
     batasIzin: Number(map.batasIzin != null && map.batasIzin !== '' ? map.batasIzin : 3),
     hariBelajar: String(map.hariBelajar || 'Senin,Selasa,Rabu,Kamis,Jumat').split(',').filter(Boolean),

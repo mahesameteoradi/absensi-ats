@@ -1072,9 +1072,25 @@
     });
   }
 
+  function normalizeTimeValue(val, fallback) {
+    var s = String(val || '').trim();
+    if (/^\d{2}:\d{2}$/.test(s)) return s;
+    var m = s.match(/(\d{1,2}):(\d{2})/);
+    if (m && s.indexOf('GMT') !== -1) {
+      var d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      }
+    }
+    return fallback;
+  }
+
   // A7 & A10: Pengaturan Lokasi, Radius, Jam, Batas Bulanan, Hari Belajar, Program, Backend GAS, & Reset Demo
   function renderPengaturan(contentEl, app, data, refresh) {
     var s = data.settings;
+    var jamMasukVal = normalizeTimeValue(s.jamMasuk, '08:00');
+    var batasTerlambatVal = normalizeTimeValue(s.batasTerlambat, '08:15');
+    var jamPulangVal = normalizeTimeValue(s.jamPulang, '12:00');
     var currentGasUrl = global.ATS_API.getBackendUrl();
     var allDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
     var activeDays = Array.isArray(s.hariBelajar) ? s.hariBelajar : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
@@ -1122,15 +1138,15 @@
       '        </div>' +
       '        <div class="form-group">' +
       '          <label class="form-label" for="set-masuk">Jam Masuk</label>' +
-      '          <input id="set-masuk" class="form-control" type="time" value="' + app.escapeHtml(s.jamMasuk) + '" required />' +
+      '          <input id="set-masuk" class="form-control" type="time" value="' + app.escapeHtml(jamMasukVal) + '" required />' +
       '        </div>' +
       '        <div class="form-group">' +
       '          <label class="form-label" for="set-terlambat">Batas Terlambat</label>' +
-      '          <input id="set-terlambat" class="form-control" type="time" value="' + app.escapeHtml(s.batasTerlambat) + '" required />' +
+      '          <input id="set-terlambat" class="form-control" type="time" value="' + app.escapeHtml(batasTerlambatVal) + '" required />' +
       '        </div>' +
       '        <div class="form-group">' +
       '          <label class="form-label" for="set-pulang">Jam Pulang</label>' +
-      '          <input id="set-pulang" class="form-control" type="time" value="' + app.escapeHtml(s.jamPulang) + '" required />' +
+      '          <input id="set-pulang" class="form-control" type="time" value="' + app.escapeHtml(jamPulangVal) + '" required />' +
       '        </div>' +
       '        <div class="form-group">' +
       '          <label class="form-label" for="set-alpa">Batas Alpa / Bulan</label>' +
