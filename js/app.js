@@ -338,6 +338,56 @@
     });
   }
 
+  function showResultModal(opts) {
+    var options = opts || {};
+    var isError = options.type === 'error';
+    var title = options.title || (isError ? 'Gagal' : 'Berhasil');
+    var message = options.message || '';
+    var btnText = options.buttonText || 'OK';
+
+    var iconHtml = isError
+      ? '<div style="width:48px;height:48px;margin:0 auto 12px;border-radius:50%;background:var(--color-danger-bg);color:var(--color-danger);display:flex;align-items:center;justify-content:center;font-size:1.4rem;font-weight:800;">!</div>'
+      : '<div style="width:48px;height:48px;margin:0 auto 12px;border-radius:50%;background:var(--color-success-bg);color:var(--color-success);display:flex;align-items:center;justify-content:center;font-size:1.4rem;font-weight:800;">&#10003;</div>';
+
+    return new Promise(function (resolve) {
+      var backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML =
+        '<div class="modal-card" style="max-width:380px;text-align:center;" role="dialog" aria-modal="true">' +
+        iconHtml +
+        '  <h3 class="card-title" style="margin:0 0 8px;">' +
+        escapeHtml(title) +
+        '</h3>' +
+        '  <p class="muted" style="margin:0 0 18px;">' +
+        escapeHtml(message) +
+        '</p>' +
+        '  <button type="button" id="result-modal-ok" class="btn ' +
+        (isError ? 'btn-danger' : 'btn-primary') +
+        ' btn-block">' +
+        escapeHtml(btnText) +
+        '</button>' +
+        '</div>';
+
+      document.body.appendChild(backdrop);
+
+      function cleanup() {
+        document.removeEventListener('keydown', onKeyDown);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        resolve();
+      }
+
+      function onKeyDown(e) {
+        if (e.key === 'Escape' || e.key === 'Enter') cleanup();
+      }
+
+      document.addEventListener('keydown', onKeyDown);
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop) cleanup();
+      });
+      document.getElementById('result-modal-ok').addEventListener('click', cleanup);
+    });
+  }
+
   function getBrowserLocation() {
     return new Promise(function (resolve, reject) {
       if (!global.navigator || !global.navigator.geolocation) {
@@ -392,6 +442,7 @@
     escapeHtml: escapeHtml,
     showToast: showToast,
     showConfirm: showConfirm,
+    showResultModal: showResultModal,
     getBrowserLocation: getBrowserLocation,
     renderLogoHtml: renderLogoHtml,
     renderPinInput: renderPinInput,

@@ -1199,9 +1199,17 @@
         var loc = await app.getBrowserLocation();
         document.getElementById('set-lat').value = loc.lat.toFixed(6);
         document.getElementById('set-lng').value = loc.lng.toFixed(6);
-        app.showToast('Koordinat saat ini diisikan. Klik Simpan Pengaturan.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Lokasi Berhasil Diambil',
+          message: 'Koordinat saat ini (' + loc.lat.toFixed(6) + ', ' + loc.lng.toFixed(6) + ') sudah diisikan. Klik Simpan Pengaturan untuk menyimpan.'
+        });
       } catch (err) {
-        app.showToast(err.message || 'Gagal mengambil lokasi.', 'error');
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Mengambil Lokasi',
+          message: err.message || 'Gagal mengambil lokasi.'
+        });
       } finally {
         btn.disabled = false;
         btn.textContent = 'Gunakan lokasi saat ini sebagai titik sekolah';
@@ -1228,11 +1236,21 @@
           batasIzin: document.getElementById('set-izin').value,
           hariBelajar: selectedDays
         });
-        app.showToast('Pengaturan berhasil disimpan.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Pengaturan Tersimpan',
+          message: 'Lokasi sekolah, radius, jam absensi, dan batas bulanan berhasil disimpan.'
+        });
         await refresh();
       } catch (err) {
-        errEl.textContent = err.message || 'Gagal menyimpan pengaturan.';
+        var errMsg = err.message || 'Gagal menyimpan pengaturan.';
+        errEl.textContent = errMsg;
         errEl.style.display = 'block';
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Menyimpan Pengaturan',
+          message: errMsg
+        });
       }
     });
 
@@ -1241,10 +1259,18 @@
       var nameInput = document.getElementById('new-program-name');
       try {
         await global.ATS_API.addProgram(nameInput.value);
-        app.showToast('Program baru berhasil ditambahkan.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Program Ditambahkan',
+          message: 'Program baru berhasil disimpan.'
+        });
         await refresh();
       } catch (err) {
-        app.showToast(err.message || 'Gagal menambah program.', 'error');
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Menambah Program',
+          message: err.message || 'Gagal menambah program.'
+        });
       }
     });
 
@@ -1252,16 +1278,28 @@
       var url = document.getElementById('set-gas-url').value;
       try {
         await global.ATS_API.testBackendConnection(url);
-        app.showToast('Koneksi ke Google Apps Script berhasil!', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Koneksi Berhasil',
+          message: 'Aplikasi berhasil terhubung ke Google Apps Script.'
+        });
       } catch (err) {
-        app.showToast('Koneksi gagal: ' + (err.message || err), 'error');
+        await app.showResultModal({
+          type: 'error',
+          title: 'Koneksi Gagal',
+          message: err.message || 'Tidak dapat terhubung ke URL tersebut.'
+        });
       }
     });
 
     document.getElementById('btn-save-gas').addEventListener('click', async function () {
       var url = document.getElementById('set-gas-url').value;
       await global.ATS_API.setBackendUrl(url);
-      app.showToast(url.trim() ? 'URL Backend disimpan. Aplikasi kini terhubung online.' : 'URL Backend dikosongkan (mode lokal).', 'success');
+      await app.showResultModal({
+        type: 'success',
+        title: 'URL Backend Tersimpan',
+        message: url.trim() ? 'Aplikasi kini terhubung online ke Google Apps Script.' : 'URL Backend dikosongkan (mode lokal).'
+      });
       await refresh();
     });
 
