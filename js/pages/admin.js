@@ -695,69 +695,33 @@
     });
   }
 
-  // Pembayaran SPP: ACC atau Tolak bukti pembayaran siswa
+  // Pembayaran SPP: Rekap Tahunan per Siswa (klik user -> per bulan) & Antrean ACC
   function renderSppAdmin(contentEl, app, session, data, refresh) {
     var list = data.sppPayments || [];
+    var students = (data.users || []).filter(function (u) {
+      return u.role === 'siswa';
+    });
+    var monthsOrder = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    var currentYear = String(new Date().getFullYear());
+    var yearsSet = {};
+    yearsSet[currentYear] = true;
+    list.forEach(function (s) {
+      if (s.tahun) yearsSet[String(s.tahun)] = true;
+    });
+    var yearOptions = Object.keys(yearsSet).sort().reverse();
 
-    contentEl.innerHTML =
-      '<div class="card">' +
-      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
-      '    <h2 class="card-title" style="margin:0;">Persetujuan Pembayaran SPP</h2>' +
-      '    <select id="spp-filter-status" class="form-control" style="max-width:220px;">' +
-      '      <option value="ALL">Semua Status</option>' +
-      '      <option value="Menunggu">Menunggu ACC</option>' +
-      '      <option value="Disetujui">Disetujui</option>' +
-      '      <option value="Ditolak">Ditolak</option>' +
-      '    </select>' +
-      '  </div>' +
-      '  <div id="spp-admin-list" class="stack-md"></div>' +
-      '</div>';
+    var state = {
+      tab: 'tahunan', // 'tahunan' | 'antrean'
+      year: currentYear,
+      selectedUserId: null,
+      statusFilter: 'ALL'
+    };
 
-    var listContainer = document.getElementById('spp-admin-list');
-    var filterSelect = document.getElementById('spp-filter-status');
-
-    function renderItems(statusFilter) {
-      var filtered = list.filter(function (item) {
-        return statusFilter === 'ALL' || item.status === statusFilter;
-      });
-
-      if (!filtered.length) {
-        listContainer.innerHTML = '<p class="muted" style="margin:0;">Belum ada bukti pembayaran SPP.</p>';
-        return;
-      }
-
-      listContainer.innerHTML = filtered
-        .map(function (spp) {
-          var imgHtml = spp.proofDataUrl
-            ? '<div style="margin-top:8px;"><img src="' + spp.proofDataUrl + '" alt="Bukti SPP" style="max-width:220px;border-radius:8px;border:1px solid var(--color-border);cursor:pointer;" class="spp-preview-img" /></div>'
-            : '';
-          var actions =
-            spp.status === 'Menunggu'
-              ? '<div style="display:flex;gap:8px;margin-top:10px;">' +
-                '  <button type="button" class="btn btn-primary btn-sm btn-approve-spp" data-id="' + app.escapeHtml(spp.id) + '">ACC / Setujui</button>' +
-                '  <button type="button" class="btn btn-danger btn-sm btn-reject-spp" data-id="' + app.escapeHtml(spp.id) + '">Tolak</button>' +
-                '</div>'
-              : '';
-          return (
-            '<div class="stat-box" style="background:var(--color-white);">' +
-            '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '    <div><strong>' + app.escapeHtml(spp.userName) + '</strong> (' + app.escapeHtml(spp.userId) + ') · ' + app.escapeHtml(spp.userKelas || '-') + '</div>' +
-            '    <span class="' + statusBadgeClass(spp.status) + '">' + app.escapeHtml(spp.status) + '</span>' +
-            '  </div>' +
-            '  <p style="margin:6px 0 0;font-size:0.9rem;">' +
-            '    Tanggal: <strong>' + app.escapeHtml(spp.hari) + ', ' + app.escapeHtml(spp.tanggal) + '</strong> · ' +
-            '    Bulan: <strong>' + app.escapeHtml(spp.bulan) + '</strong> · ' +
-            '    Tahun: <strong>' + app.escapeHtml(spp.tahun) + '</strong> · ' +
-            '    Jam Bayar: <strong>' + app.escapeHtml(spp.jamBayar) + '</strong>' +
-            '  </p>' +
-            imgHtml +
-            actions +
-            '</div>'
-          );
-        })
-        .join('');
-
-      listContainer.querySelectorAll('.btn-approve-spp').forEach(function (btn) {
+    function bindSppActions(scopeEl) {
+      scopeEl.querySelectorAll('.btn-approve-spp').forEach(function (btn) {
         btn.addEventListener('click', async function () {
           var ok = await app.showConfirm({
             title: 'ACC Pembayaran SPP?',
@@ -770,12 +734,16 @@
             status: 'Disetujui',
             reviewerId: session.user.id
           });
-          app.showToast('Pembayaran SPP disetujui (ACC).', 'success');
+          await app.showResultModal({
+            type: 'success',
+            title: 'SPP Disetujui (ACC)',
+            message: 'Status pembayaran SPP berhasil diubah menjadi Disetujui.'
+          });
           await refresh();
         });
       });
 
-      listContainer.querySelectorAll('.btn-reject-spp').forEach(function (btn) {
+      scopeEl.querySelectorAll('.btn-reject-spp').forEach(function (btn) {
         btn.addEventListener('click', async function () {
           var ok = await app.showConfirm({
             title: 'Tolak Pembayaran SPP?',
@@ -789,16 +757,277 @@
             status: 'Ditolak',
             reviewerId: session.user.id
           });
-          app.showToast('Pembayaran SPP ditolak.', 'success');
+          await app.showResultModal({
+            type: 'success',
+            title: 'SPP Ditolak',
+            message: 'Status pembayaran SPP telah ditandai sebagai Ditolak.'
+          });
           await refresh();
         });
       });
     }
 
-    renderItems('ALL');
-    filterSelect.addEventListener('change', function () {
-      renderItems(filterSelect.value);
-    });
+    function renderProofImg(url) {
+      if (!url) return '';
+      return (
+        '<div style="margin-top:8px;">' +
+        '  <a href="' + app.escapeHtml(url) + '" target="_blank" rel="noopener" title="Klik untuk melihat ukuran penuh">' +
+        '    <img src="' + app.escapeHtml(url) + '" alt="Bukti SPP" style="max-width:200px;border-radius:8px;border:1px solid var(--color-border);display:block;" />' +
+        '  </a>' +
+        '</div>'
+      );
+    }
+
+    function renderMain() {
+      var tabButtons =
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
+        '  <button type="button" id="spp-tab-tahunan" class="btn btn-sm ' + (state.tab === 'tahunan' ? 'btn-primary' : 'btn-outline') + '">Rekap Tahunan (Per Siswa)</button>' +
+        '  <button type="button" id="spp-tab-antrean" class="btn btn-sm ' + (state.tab === 'antrean' ? 'btn-primary' : 'btn-outline') + '">Antrean &amp; Semua Bukti (' + (data.pendingSppCount || 0) + ' Menunggu)</button>' +
+        '</div>';
+
+      if (state.tab === 'antrean') {
+        var filtered = list.filter(function (item) {
+          return state.statusFilter === 'ALL' || item.status === state.statusFilter;
+        });
+        var itemsHtml = filtered.length
+          ? filtered
+              .map(function (spp) {
+                var actions =
+                  spp.status === 'Menunggu'
+                    ? '<div style="display:flex;gap:8px;margin-top:10px;">' +
+                      '  <button type="button" class="btn btn-primary btn-sm btn-approve-spp" data-id="' + app.escapeHtml(spp.id) + '">ACC / Setujui</button>' +
+                      '  <button type="button" class="btn btn-danger btn-sm btn-reject-spp" data-id="' + app.escapeHtml(spp.id) + '">Tolak</button>' +
+                      '</div>'
+                    : '';
+                return (
+                  '<div class="stat-box" style="background:var(--color-white);">' +
+                  '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '    <div><strong>' + app.escapeHtml(spp.userName) + '</strong> (' + app.escapeHtml(spp.userId) + ') · ' + app.escapeHtml(spp.userKelas || '-') + '</div>' +
+                  '    <span class="' + statusBadgeClass(spp.status) + '">' + app.escapeHtml(spp.status) + '</span>' +
+                  '  </div>' +
+                  '  <p style="margin:6px 0 0;font-size:0.9rem;">' +
+                  '    Tanggal: <strong>' + app.escapeHtml(spp.hari) + ', ' + app.escapeHtml(spp.tanggal) + '</strong> · ' +
+                  '    Bulan: <strong>' + app.escapeHtml(spp.bulan) + '</strong> · ' +
+                  '    Tahun: <strong>' + app.escapeHtml(spp.tahun) + '</strong> · ' +
+                  '    Jam Bayar: <strong>' + app.escapeHtml(spp.jamBayar) + '</strong>' +
+                  '  </p>' +
+                  renderProofImg(spp.proofDataUrl) +
+                  actions +
+                  '</div>'
+                );
+              })
+              .join('')
+          : '<p class="muted" style="margin:0;">Belum ada bukti pembayaran SPP untuk filter ini.</p>';
+
+        contentEl.innerHTML =
+          '<div class="card">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
+          '    <h2 class="card-title" style="margin:0;">Persetujuan Pembayaran SPP</h2>' +
+          '    <select id="spp-filter-status" class="form-control" style="max-width:210px;">' +
+          '      <option value="ALL" ' + (state.statusFilter === 'ALL' ? 'selected' : '') + '>Semua Status</option>' +
+          '      <option value="Menunggu" ' + (state.statusFilter === 'Menunggu' ? 'selected' : '') + '>Menunggu ACC</option>' +
+          '      <option value="Disetujui" ' + (state.statusFilter === 'Disetujui' ? 'selected' : '') + '>Disetujui</option>' +
+          '      <option value="Ditolak" ' + (state.statusFilter === 'Ditolak' ? 'selected' : '') + '>Ditolak</option>' +
+          '    </select>' +
+          '  </div>' +
+          tabButtons +
+          '  <div class="stack-md">' + itemsHtml + '</div>' +
+          '</div>';
+
+        document.getElementById('spp-filter-status').addEventListener('change', function (e) {
+          state.statusFilter = e.target.value;
+          renderMain();
+        });
+        bindSppActions(contentEl);
+      } else if (state.selectedUserId) {
+        // Tampilan Detail Per Bulan (Jan - Des) untuk 1 Siswa
+        var stu = students.find(function (u) {
+          return u.id === state.selectedUserId;
+        }) || { id: state.selectedUserId, name: state.selectedUserId, kelas: '-' };
+        var userYearSpps = list.filter(function (s) {
+          return s.userId === stu.id && String(s.tahun) === state.year;
+        });
+
+        var monthCards = monthsOrder
+          .map(function (mName) {
+            var items = userYearSpps.filter(function (s) {
+              return String(s.bulan).toLowerCase() === mName.toLowerCase();
+            });
+            if (!items.length) {
+              return (
+                '<div class="stat-box" style="background:var(--color-white);">' +
+                '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+                '    <strong>' + mName + ' ' + app.escapeHtml(state.year) + '</strong>' +
+                '    <span class="muted" style="font-size:0.82rem;">Belum ada pembayaran</span>' +
+                '  </div>' +
+                '</div>'
+              );
+            }
+            return items
+              .map(function (spp) {
+                var actions =
+                  spp.status === 'Menunggu'
+                    ? '<div style="display:flex;gap:8px;margin-top:8px;">' +
+                      '  <button type="button" class="btn btn-primary btn-sm btn-approve-spp" data-id="' + app.escapeHtml(spp.id) + '">ACC / Setujui</button>' +
+                      '  <button type="button" class="btn btn-danger btn-sm btn-reject-spp" data-id="' + app.escapeHtml(spp.id) + '">Tolak</button>' +
+                      '</div>'
+                    : '';
+                return (
+                  '<div class="stat-box" style="background:var(--color-white);">' +
+                  '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '    <strong>' + mName + ' ' + app.escapeHtml(state.year) + '</strong>' +
+                  '    <span class="' + statusBadgeClass(spp.status) + '">' + app.escapeHtml(spp.status) + '</span>' +
+                  '  </div>' +
+                  '  <p class="muted" style="margin:6px 0 0;font-size:0.86rem;">' +
+                  app.escapeHtml(spp.hari) + ', ' + app.escapeHtml(spp.tanggal) + ' · Jam: ' + app.escapeHtml(spp.jamBayar) +
+                  '  </p>' +
+                  renderProofImg(spp.proofDataUrl) +
+                  actions +
+                  '</div>'
+                );
+              })
+              .join('');
+          })
+          .join('');
+
+        contentEl.innerHTML =
+          '<div class="card">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
+          '    <div>' +
+          '      <h2 class="card-title" style="margin:0;">SPP Per Bulan — ' + app.escapeHtml(stu.name) + ' (' + app.escapeHtml(stu.id) + ')</h2>' +
+          '      <span class="muted">Program: ' + app.escapeHtml(stu.kelas || '-') + ' · Tahun ' + app.escapeHtml(state.year) + '</span>' +
+          '    </div>' +
+          '    <button type="button" id="btn-spp-back-users" class="btn btn-outline btn-sm">&larr; Kembali ke Daftar Siswa</button>' +
+          '  </div>' +
+          '  <div class="grid-cards">' + monthCards + '</div>' +
+          '</div>';
+
+        document.getElementById('btn-spp-back-users').addEventListener('click', function () {
+          state.selectedUserId = null;
+          renderMain();
+        });
+        bindSppActions(contentEl);
+      } else {
+        // Rekap Tahunan per Siswa (klik siswa -> detail per bulan)
+        var yearOptionsHtml = yearOptions
+          .map(function (y) {
+            return '<option value="' + app.escapeHtml(y) + '" ' + (y === state.year ? 'selected' : '') + '>Tahun ' + app.escapeHtml(y) + '</option>';
+          })
+          .join('');
+
+        var studentRows = students
+          .map(function (stu) {
+            var spps = list.filter(function (s) {
+              return s.userId === stu.id && String(s.tahun) === state.year;
+            });
+            var lunasCount = 0;
+            var pendingCount = 0;
+            monthsOrder.forEach(function (mName) {
+              var hasApproved = spps.some(function (s) {
+                return String(s.bulan).toLowerCase() === mName.toLowerCase() && s.status === 'Disetujui';
+              });
+              var hasPending = spps.some(function (s) {
+                return String(s.bulan).toLowerCase() === mName.toLowerCase() && s.status === 'Menunggu';
+              });
+              if (hasApproved) lunasCount++;
+              else if (hasPending) pendingCount++;
+            });
+
+            return (
+              '<tr>' +
+              '  <td><code>' + app.escapeHtml(stu.id) + '</code></td>' +
+              '  <td><strong>' + app.escapeHtml(stu.name) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(stu.kelas || '-') + '</span></td>' +
+              '  <td><span class="badge badge-hadir">' + lunasCount + ' / 12 Bulan</span></td>' +
+              '  <td>' + (pendingCount > 0 ? '<span class="badge badge-terlambat">' + pendingCount + ' Menunggu</span>' : '<span class="muted">0</span>') + '</td>' +
+              '  <td><button type="button" class="btn btn-primary btn-sm btn-open-spp-user" data-uid="' + app.escapeHtml(stu.id) + '">Lihat Per Bulan</button></td>' +
+              '</tr>'
+            );
+          })
+          .join('');
+
+        contentEl.innerHTML =
+          '<div class="card">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
+          '    <h2 class="card-title" style="margin:0;">Pembayaran SPP — Rekap Tahunan</h2>' +
+          '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '      <select id="spp-year-select" class="form-control" style="width:auto;">' + yearOptionsHtml + '</select>' +
+          '      <button type="button" id="btn-dl-spp-csv" class="btn btn-outline btn-sm">Unduh CSV Tahunan</button>' +
+          '    </div>' +
+          '  </div>' +
+          tabButtons +
+          '  <div class="table-wrap">' +
+          '    <table class="table">' +
+          '      <thead><tr><th>ID</th><th>Siswa</th><th>ACC / Lunas</th><th>Menunggu</th><th>Detail</th></tr></thead>' +
+          '      <tbody>' + (studentRows || '<tr><td colspan="5" class="muted">Belum ada data siswa.</td></tr>') + '</tbody>' +
+          '    </table>' +
+          '  </div>' +
+          '</div>';
+
+        document.getElementById('spp-year-select').addEventListener('change', function (e) {
+          state.year = e.target.value;
+          renderMain();
+        });
+
+        document.getElementById('btn-dl-spp-csv').addEventListener('click', function () {
+          var header = ['ID', 'Nama', 'Program'].concat(monthsOrder);
+          var lines = [header.join(',')];
+          students.forEach(function (stu) {
+            var spps = list.filter(function (s) {
+              return s.userId === stu.id && String(s.tahun) === state.year;
+            });
+            var cols = [
+              stu.id,
+              '"' + String(stu.name).replace(/"/g, '""') + '"',
+              '"' + String(stu.kelas || '').replace(/"/g, '""') + '"'
+            ];
+            monthsOrder.forEach(function (mName) {
+              var match = spps.find(function (s) {
+                return String(s.bulan).toLowerCase() === mName.toLowerCase();
+              });
+              cols.push(match ? match.status + ' (' + match.tanggal + ')' : 'Belum');
+            });
+            lines.push(cols.join(','));
+          });
+          var csv = '\uFEFF' + lines.join('\r\n');
+          var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = 'rekap-spp-ats-' + state.year + '.csv';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          app.showToast('CSV Rekap Tahunan SPP diunduh.', 'success');
+        });
+
+        contentEl.querySelectorAll('.btn-open-spp-user').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            state.selectedUserId = btn.getAttribute('data-uid');
+            renderMain();
+          });
+        });
+      }
+
+      var tabTahunan = document.getElementById('spp-tab-tahunan');
+      var tabAntrean = document.getElementById('spp-tab-antrean');
+      if (tabTahunan) {
+        tabTahunan.addEventListener('click', function () {
+          state.tab = 'tahunan';
+          state.selectedUserId = null;
+          renderMain();
+        });
+      }
+      if (tabAntrean) {
+        tabAntrean.addEventListener('click', function () {
+          state.tab = 'antrean';
+          state.selectedUserId = null;
+          renderMain();
+        });
+      }
+    }
+
+    renderMain();
   }
 
   // A6: Rekap Bulanan (pilih bulan & tahun), per orang, saring batas, unduh CSV (tanpa persentase)

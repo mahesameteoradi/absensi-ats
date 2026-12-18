@@ -655,6 +655,41 @@ function handleSubmitStudentAttendance_(p) {
   throw new Error('Aksi absensi tidak dikenal.');
 }
 
+function getOrCreateProofFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var folderId = props.getProperty('ats_proof_folder_id');
+  if (folderId) {
+    try {
+      return DriveApp.getFolderById(folderId);
+    } catch (e) {}
+  }
+  var folders = DriveApp.getFoldersByName('ATS_Bukti_Absensi');
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('ATS_Bukti_Absensi');
+  props.setProperty('ats_proof_folder_id', folder.getId());
+  return folder;
+}
+
+function saveProofToDrive_(dataUrl, fileName, prefix) {
+  var raw = String(dataUrl || '').trim();
+  if (!raw) return '';
+  if (raw.indexOf('http://') === 0 || raw.indexOf('https://') === 0) return raw;
+  var match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return raw;
+
+  try {
+    var mimeType = match[1];
+    var bytes = Utilities.base64Decode(match[2]);
+    var cleanName = (prefix || 'BUKTI') + '_' + Date.now() + '_' + (fileName || 'foto.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
+    var blob = Utilities.newBlob(bytes, mimeType, cleanName);
+    var folder = getOrCreateProofFolder_();
+    var file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w800';
+  } catch (e) {
+    return raw;
+  }
+}
+
 function handleSubmitLeaveRequest_(p) {
   var date = String(p.date || '').trim();
   var type = p.type === 'Sakit' ? 'Sakit' : 'Izin';
@@ -664,8 +699,9 @@ function handleSubmitLeaveRequest_(p) {
 
   var id = 'IZN-' + String(Date.now()).slice(-6);
   var createdAt = new Date().toISOString();
+  var proofUrl = saveProofToDrive_(p.proofDataUrl, p.proofName, 'IZIN_' + p.userId);
   appendRows_(SHEET_NAMES.LEAVES, [[
-    id, p.userId, date, type, reason, p.proofName || '', p.proofDataUrl || '', 'Menunggu', createdAt, '', ''
+    id, p.userId, date, type, reason, p.proofName || '', proofUrl, 'Menunggu', createdAt, '', ''
   ]]);
   return { id: id, status: 'Menunggu' };
 }
@@ -1322,9 +1358,10 @@ function handleSubmitSppPayment_(p) {
 
   var id = 'SPP-' + String(Date.now()).slice(-6);
   var createdAt = new Date().toISOString();
+  var proofUrl = saveProofToDrive_(proofDataUrl, p.proofName, 'SPP_' + p.userId + '_' + bulan + '_' + tahun);
   appendRows_(SHEET_NAMES.SPP, [[
     id, p.userId, tanggal, hari, bulan, tahun, jamBayar,
-    p.proofName || 'bukti_spp.jpg', proofDataUrl, 'Menunggu', createdAt, '', ''
+    p.proofName || 'bukti_spp.jpg', proofUrl, 'Menunggu', createdAt, '', ''
   ]]);
   return { id: id, status: 'Menunggu' };
 }
@@ -1357,7 +1394,7 @@ function handleImportStudents_(p) {
   list.forEach(function (item) {
     var id = String(item.id || '').trim().toUpperCase();
     var name = String(item.name || '').trim();
-    var kelas = String(item.kelas || '').trim() || 'XII Perhotelan A';
+    var kelas = String(item.kelas || '').trim() || 'Tokyo Class';
     var pin = String(item.pin || '').trim() || '123456';
     if (!id || !name || !/^\d{6}$/.test(pin) || existingIds[id]) {
       skipped++;

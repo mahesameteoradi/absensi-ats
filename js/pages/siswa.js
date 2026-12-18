@@ -156,9 +156,8 @@
       '      <h2 class="card-title" style="margin:0;">Absen QR + GPS</h2>' +
       qrStatusHtml +
       '    </div>' +
-      '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
-      '      <button type="button" id="btn-sim-qr" class="btn btn-outline" style="flex:1 1 160px;">Simulasi pindai QR</button>' +
-      '      <button type="button" id="btn-cam-qr" class="btn btn-outline" style="flex:1 1 160px;">Buka Kamera (Pindai QR)</button>' +
+      '    <div style="margin-bottom:14px;">' +
+      '      <button type="button" id="btn-cam-qr" class="btn btn-outline btn-block">Buka Kamera (Pindai QR)</button>' +
       '    </div>' +
       '    <div id="qr-camera-box" style="display:none;margin-bottom:14px;">' +
       '      <div id="qr-reader" style="width:100%;max-width:340px;margin:0 auto;border-radius:10px;overflow:hidden;"></div>' +
@@ -170,22 +169,6 @@
       '    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;">' +
       '      <button type="button" id="btn-absen-masuk" class="btn btn-primary btn-lg">Absen Masuk</button>' +
       '      <button type="button" id="btn-absen-pulang" class="btn btn-dark btn-lg">Absen Pulang</button>' +
-      '    </div>' +
-      '  </section>' +
-
-      // Mode Demo
-      '  <section class="card" style="border-style:dashed;">' +
-      '    <h2 class="card-title">Mode Demo (Paksa Hasil Absensi)</h2>' +
-      '    <p class="muted" style="margin-top:0;">Gunakan untuk memperagakan skenario tanpa harus berada di lokasi sekolah atau memindai QR.</p>' +
-      '    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-      '      <select id="demo-outcome-select" class="form-control" style="flex:1 1 200px;">' +
-      '        <option value="berhasil">Berhasil (Hadir)</option>' +
-      '        <option value="terlambat">Terlambat</option>' +
-      '        <option value="di_luar_lokasi">Di luar lokasi sekolah</option>' +
-      '        <option value="qr_kedaluwarsa">QR kedaluwarsa</option>' +
-      '        <option value="sudah_absen">Sudah absen sebelumnya</option>' +
-      '      </select>' +
-      '      <button type="button" id="btn-run-demo-absen" class="btn btn-primary" style="flex:0 0 auto;">Mode Demo</button>' +
       '    </div>' +
       '  </section>' +
 
@@ -248,16 +231,10 @@
       feedbackEl.style.display = 'block';
     }
 
-    document.getElementById('btn-sim-qr').addEventListener('click', function () {
-      scannedQrPayload = 'SIMULASI_QR_VALID';
-      app.showToast('QR simulasi siap digunakan.', 'success');
-      refresh();
-    });
-
     var camBox = document.getElementById('qr-camera-box');
     document.getElementById('btn-cam-qr').addEventListener('click', function () {
       if (typeof global.Html5Qrcode === 'undefined') {
-        app.showToast('Library kamera QR belum termuat. Gunakan Simulasi pindai QR.', 'error');
+        app.showToast('Library kamera QR belum termuat. Periksa koneksi internet Anda.', 'error');
         return;
       }
       camBox.style.display = 'block';
@@ -328,22 +305,6 @@
     });
     document.getElementById('btn-absen-pulang').addEventListener('click', function () {
       handleAttendance('pulang');
-    });
-
-    document.getElementById('btn-run-demo-absen').addEventListener('click', async function () {
-      var outcome = document.getElementById('demo-outcome-select').value;
-      try {
-        var res = await global.ATS_API.submitStudentAttendance({
-          userId: session.user.id,
-          action: 'masuk',
-          demoOutcome: outcome
-        });
-        lastLocationInfo = { distance: res.distanceMeter };
-        app.showToast(res.message, 'success');
-        await refresh();
-      } catch (err) {
-        showFeedback(err.message || 'Simulasi gagal.', true);
-      }
     });
   }
 
