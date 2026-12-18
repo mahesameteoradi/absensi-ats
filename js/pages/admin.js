@@ -66,9 +66,15 @@
       '      <div class="stat-box"><div class="stat-label">Sakit</div><div class="stat-value">' + data.todayCounts.Sakit + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Alpa</div><div class="stat-value">' + data.todayCounts.Alpa + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Izin Menunggu</div><div class="stat-value">' + data.pendingLeavesCount + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">SPP Menunggu ACC</div><div class="stat-value">' + (data.pendingSppCount || 0) + '</div></div>' +
       '    </div>' +
       '  </section>' +
       '  <section class="grid-cards">' +
+      '    <div class="card card-interactive">' +
+      '      <h3 class="card-title">Pembayaran SPP</h3>' +
+      '      <p class="muted">Ada <strong>' + (data.pendingSppCount || 0) + '</strong> bukti pembayaran SPP menunggu ACC.</p>' +
+      '      <button type="button" class="btn btn-primary btn-sm" data-goto="#/admin/spp">Tinjau SPP</button>' +
+      '    </div>' +
       '    <div class="card card-interactive">' +
       '      <h3 class="card-title">Surat Peringatan (SP)</h3>' +
       '      <p class="muted">Ada <strong>' + (data.needSpList ? data.needSpList.length : 0) + '</strong> siswa masuk daftar Perlu SP.</p>' +
@@ -689,6 +695,112 @@
     });
   }
 
+  // Pembayaran SPP: ACC atau Tolak bukti pembayaran siswa
+  function renderSppAdmin(contentEl, app, session, data, refresh) {
+    var list = data.sppPayments || [];
+
+    contentEl.innerHTML =
+      '<div class="card">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '    <h2 class="card-title" style="margin:0;">Persetujuan Pembayaran SPP</h2>' +
+      '    <select id="spp-filter-status" class="form-control" style="max-width:220px;">' +
+      '      <option value="ALL">Semua Status</option>' +
+      '      <option value="Menunggu">Menunggu ACC</option>' +
+      '      <option value="Disetujui">Disetujui</option>' +
+      '      <option value="Ditolak">Ditolak</option>' +
+      '    </select>' +
+      '  </div>' +
+      '  <div id="spp-admin-list" class="stack-md"></div>' +
+      '</div>';
+
+    var listContainer = document.getElementById('spp-admin-list');
+    var filterSelect = document.getElementById('spp-filter-status');
+
+    function renderItems(statusFilter) {
+      var filtered = list.filter(function (item) {
+        return statusFilter === 'ALL' || item.status === statusFilter;
+      });
+
+      if (!filtered.length) {
+        listContainer.innerHTML = '<p class="muted" style="margin:0;">Belum ada bukti pembayaran SPP.</p>';
+        return;
+      }
+
+      listContainer.innerHTML = filtered
+        .map(function (spp) {
+          var imgHtml = spp.proofDataUrl
+            ? '<div style="margin-top:8px;"><img src="' + spp.proofDataUrl + '" alt="Bukti SPP" style="max-width:220px;border-radius:8px;border:1px solid var(--color-border);cursor:pointer;" class="spp-preview-img" /></div>'
+            : '';
+          var actions =
+            spp.status === 'Menunggu'
+              ? '<div style="display:flex;gap:8px;margin-top:10px;">' +
+                '  <button type="button" class="btn btn-primary btn-sm btn-approve-spp" data-id="' + app.escapeHtml(spp.id) + '">ACC / Setujui</button>' +
+                '  <button type="button" class="btn btn-danger btn-sm btn-reject-spp" data-id="' + app.escapeHtml(spp.id) + '">Tolak</button>' +
+                '</div>'
+              : '';
+          return (
+            '<div class="stat-box" style="background:var(--color-white);">' +
+            '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '    <div><strong>' + app.escapeHtml(spp.userName) + '</strong> (' + app.escapeHtml(spp.userId) + ') · ' + app.escapeHtml(spp.userKelas || '-') + '</div>' +
+            '    <span class="' + statusBadgeClass(spp.status) + '">' + app.escapeHtml(spp.status) + '</span>' +
+            '  </div>' +
+            '  <p style="margin:6px 0 0;font-size:0.9rem;">' +
+            '    Tanggal: <strong>' + app.escapeHtml(spp.hari) + ', ' + app.escapeHtml(spp.tanggal) + '</strong> · ' +
+            '    Bulan: <strong>' + app.escapeHtml(spp.bulan) + '</strong> · ' +
+            '    Tahun: <strong>' + app.escapeHtml(spp.tahun) + '</strong> · ' +
+            '    Jam Bayar: <strong>' + app.escapeHtml(spp.jamBayar) + '</strong>' +
+            '  </p>' +
+            imgHtml +
+            actions +
+            '</div>'
+          );
+        })
+        .join('');
+
+      listContainer.querySelectorAll('.btn-approve-spp').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var ok = await app.showConfirm({
+            title: 'ACC Pembayaran SPP?',
+            message: 'Bukti pembayaran SPP ini akan ditandai sebagai Disetujui.',
+            confirmText: 'Ya, ACC'
+          });
+          if (!ok) return;
+          await global.ATS_API.reviewSppPayment({
+            paymentId: btn.getAttribute('data-id'),
+            status: 'Disetujui',
+            reviewerId: session.user.id
+          });
+          app.showToast('Pembayaran SPP disetujui (ACC).', 'success');
+          await refresh();
+        });
+      });
+
+      listContainer.querySelectorAll('.btn-reject-spp').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var ok = await app.showConfirm({
+            title: 'Tolak Pembayaran SPP?',
+            message: 'Bukti pembayaran SPP ini akan ditandai sebagai Ditolak.',
+            confirmText: 'Ya, Tolak',
+            danger: true
+          });
+          if (!ok) return;
+          await global.ATS_API.reviewSppPayment({
+            paymentId: btn.getAttribute('data-id'),
+            status: 'Ditolak',
+            reviewerId: session.user.id
+          });
+          app.showToast('Pembayaran SPP ditolak.', 'success');
+          await refresh();
+        });
+      });
+    }
+
+    renderItems('ALL');
+    filterSelect.addEventListener('change', function () {
+      renderItems(filterSelect.value);
+    });
+  }
+
   // A6: Rekap Bulanan (pilih bulan & tahun), per orang, saring batas, unduh CSV (tanpa persentase)
   async function renderRekap(contentEl, app, data) {
     var defaultMonth = data.currentMonth || data.todayDate.slice(0, 7);
@@ -1150,6 +1262,7 @@
       { key: 'pengguna', label: 'Kelola Pengguna', route: '#/admin/pengguna' },
       { key: 'absensi', label: 'Data Absensi & Koreksi', route: '#/admin/absensi' },
       { key: 'izin', label: 'Persetujuan Izin', route: '#/admin/izin' },
+      { key: 'spp', label: 'Pembayaran SPP', route: '#/admin/spp' },
       { key: 'sp', label: 'Surat Peringatan (SP)', route: '#/admin/sp' },
       { key: 'rekap', label: 'Rekap Bulanan & CSV', route: '#/admin/rekap' },
       { key: 'pengaturan', label: 'Pengaturan Sekolah', route: '#/admin/pengaturan' }
@@ -1214,6 +1327,8 @@
         renderAbsensi(bodyEl, app, data);
       } else if (activeItem.key === 'izin') {
         renderIzin(bodyEl, app, session, data, loadAndRender);
+      } else if (activeItem.key === 'spp') {
+        renderSppAdmin(bodyEl, app, session, data, loadAndRender);
       } else if (activeItem.key === 'sp') {
         renderSp(bodyEl, app, session, data, loadAndRender);
       } else if (activeItem.key === 'rekap') {

@@ -18,7 +18,8 @@ var SHEET_NAMES = {
   LEAVES: 'LeaveRequests',
   CORRECTIONS: 'CorrectionLogs',
   SETTINGS: 'Settings',
-  SP: 'SP'
+  SP: 'SP',
+  SPP: 'SppPayments'
 };
 
 var HEADERS = {
@@ -28,7 +29,8 @@ var HEADERS = {
   LeaveRequests: ['id', 'userId', 'date', 'type', 'reason', 'proofName', 'proofDataUrl', 'status', 'createdAt', 'reviewedBy', 'reviewedAt'],
   CorrectionLogs: ['id', 'changedBy', 'changedAt', 'studentId', 'date', 'oldValue', 'newValue', 'reason'],
   Settings: ['key', 'value'],
-  SP: ['id', 'nomor', 'tanggal', 'userId', 'bulan', 'alasan', 'catatanAdmin', 'diterbitkanOleh', 'statusPenyerahan', 'diserahkanAt']
+  SP: ['id', 'nomor', 'tanggal', 'userId', 'bulan', 'alasan', 'catatanAdmin', 'diterbitkanOleh', 'statusPenyerahan', 'diserahkanAt'],
+  SppPayments: ['id', 'userId', 'tanggal', 'hari', 'bulan', 'tahun', 'jamBayar', 'proofName', 'proofDataUrl', 'status', 'createdAt', 'reviewedBy', 'reviewedAt']
 };
 
 function doGet(e) {
@@ -284,6 +286,10 @@ function dispatchAction_(action, p) {
       return handleIssueSp_(p);
     case 'markSpDelivered':
       return handleMarkSpDelivered_(p);
+    case 'submitSppPayment':
+      return handleSubmitSppPayment_(p);
+    case 'reviewSppPayment':
+      return handleReviewSppPayment_(p);
     default:
       throw new Error('Aksi backend tidak dikenal: ' + action);
   }
@@ -392,6 +398,15 @@ function handleGetStudentDashboard_(p) {
       return String(a.tanggal) < String(b.tanggal) ? 1 : -1;
     });
 
+  var sppAll = readAll_(SHEET_NAMES.SPP);
+  var studentSpps = sppAll
+    .filter(function (spp) {
+      return String(spp.userId) === String(p.userId);
+    })
+    .sort(function (a, b) {
+      return String(a.createdAt) < String(b.createdAt) ? 1 : -1;
+    });
+
   return {
     settings: settings,
     todayDate: todayDate,
@@ -408,6 +423,7 @@ function handleGetStudentDashboard_(p) {
     history: userHistory,
     leaveRequests: userLeaves,
     spList: studentSps,
+    sppPayments: studentSpps,
     deviceId: p.deviceId || ''
   };
 }
@@ -904,6 +920,23 @@ function handleGetAdminDashboard_() {
       return sp;
     });
 
+  var sppAll = readAll_(SHEET_NAMES.SPP);
+  var sppPayments = sppAll
+    .slice()
+    .sort(function (a, b) {
+      return String(a.createdAt) < String(b.createdAt) ? 1 : -1;
+    })
+    .map(function (spp) {
+      var u = userMap[String(spp.userId)];
+      spp.userName = u ? String(u.name) : String(spp.userId);
+      spp.userKelas = u ? String(u.kelas) : '';
+      return spp;
+    });
+
+  var pendingSppCount = sppPayments.filter(function (spp) {
+    return String(spp.status) === 'Menunggu';
+  }).length;
+
   return {
     todayDate: todayDate,
     currentMonth: currentMonth,
@@ -911,9 +944,11 @@ function handleGetAdminDashboard_() {
     totalActiveStudents: activeStudents.length,
     todayCounts: counts,
     pendingLeavesCount: pendingLeavesCount,
+    pendingSppCount: pendingSppCount,
     limitAlerts: limitAlerts,
     needSpList: needSpList,
     spList: spList,
+    sppPayments: sppPayments,
     programs: settings.programs || ['Tokyo Class'],
     users: users.map(sanitizeUser_),
     attendanceList: attendanceList,
@@ -1154,6 +1189,44 @@ function handleMarkSpDelivered_(p) {
   sp.diserahkanAt = new Date().toISOString();
   updateRow_(SHEET_NAMES.SP, sp._row, sp);
   return sp;
+}
+
+function handleSubmitSppPayment_(p) {
+  var tanggal = String(p.tanggal || '').trim();
+  var hari = String(p.hari || '').trim();
+  var bulan = String(p.bulan || '').trim();
+  var tahun = String(p.tahun || '').trim();
+  var jamBayar = String(p.jamBayar || '').trim();
+  var proofDataUrl = String(p.proofDataUrl || '').trim();
+
+  if (!tanggal || !hari || !bulan || !tahun || !jamBayar) {
+    throw new Error('Tanggal, hari, bulan, tahun, dan jam bayar wajib diisi.');
+  }
+  if (!proofDataUrl) {
+    throw new Error('Foto bukti pembayaran SPP wajib diupload.');
+  }
+
+  var id = 'SPP-' + String(Date.now()).slice(-6);
+  var createdAt = new Date().toISOString();
+  appendRows_(SHEET_NAMES.SPP, [[
+    id, p.userId, tanggal, hari, bulan, tahun, jamBayar,
+    p.proofName || 'bukti_spp.jpg', proofDataUrl, 'Menunggu', createdAt, '', ''
+  ]]);
+  return { id: id, status: 'Menunggu' };
+}
+
+function handleReviewSppPayment_(p) {
+  var sppAll = readAll_(SHEET_NAMES.SPP);
+  var item = sppAll.find(function (s) { return String(s.id) === String(p.paymentId); });
+  if (!item) throw new Error('Data pembayaran SPP tidak ditemukan.');
+  if (p.status !== 'Disetujui' && p.status !== 'Ditolak') {
+    throw new Error('Status persetujuan SPP tidak valid.');
+  }
+  item.status = p.status;
+  item.reviewedBy = p.reviewerId;
+  item.reviewedAt = new Date().toISOString();
+  updateRow_(SHEET_NAMES.SPP, item._row, item);
+  return item;
 }
 
 function handleImportStudents_(p) {

@@ -61,7 +61,7 @@
       reader.onload = function (ev) {
         var img = new Image();
         img.onload = function () {
-          var maxW = 420;
+          var maxW = 360;
           var scale = img.width > maxW ? maxW / img.width : 1;
           var canvas = document.createElement('canvas');
           canvas.width = Math.round(img.width * scale);
@@ -70,7 +70,7 @@
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           resolve({
             name: file.name,
-            dataUrl: canvas.toDataURL('image/jpeg', 0.65)
+            dataUrl: canvas.toDataURL('image/jpeg', 0.6)
           });
         };
         img.onerror = function () {
@@ -416,9 +416,9 @@
       '        <textarea id="izin-reason" class="form-control" rows="3" placeholder="Tuliskan alasan izin atau sakit..." required></textarea>' +
       '      </div>' +
       '      <div class="form-group">' +
-      '        <label class="form-label" for="izin-proof">Foto Bukti (Opsional)</label>' +
-      '        <input id="izin-proof" class="form-control" type="file" accept="image/*" />' +
-      '        <span class="form-hint">Gambar otomatis diperkecil agar ringan di penyimpanan demo.</span>' +
+      '        <label class="form-label" for="izin-proof">Foto Bukti (Wajib)</label>' +
+      '        <input id="izin-proof" class="form-control" type="file" accept="image/*" required />' +
+      '        <span class="form-hint">Upload foto surat/bukti izin atau sakit (otomatis diperkecil).</span>' +
       '      </div>' +
       '      <button type="submit" id="btn-submit-izin" class="btn btn-primary btn-block">Kirim Pengajuan</button>' +
       '    </form>' +
@@ -433,12 +433,24 @@
       e.preventDefault();
       var errEl = document.getElementById('izin-error');
       errEl.style.display = 'none';
+      var fileInput = document.getElementById('izin-proof');
+      var file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+      if (!file) {
+        errEl.textContent = 'Foto bukti izin/sakit wajib diupload.';
+        errEl.style.display = 'block';
+        return;
+      }
+      var ok = await app.showConfirm({
+        title: 'Kirim Pengajuan Izin?',
+        message: 'Pastikan tanggal, alasan, dan foto bukti sudah sesuai.',
+        confirmText: 'Ya, Kirim'
+      });
+      if (!ok) return;
+
       var btn = document.getElementById('btn-submit-izin');
       btn.disabled = true;
       btn.textContent = 'Mengirim...';
       try {
-        var fileInput = document.getElementById('izin-proof');
-        var file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
         var compressed = await compressImageFile(file);
         await global.ATS_API.submitLeaveRequest({
           userId: session.user.id,
@@ -456,6 +468,135 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Kirim Pengajuan';
+      }
+    });
+  }
+
+  function getIndonesianDateParts(dateStr) {
+    var days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    var months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    var parts = String(dateStr || '').split('-');
+    if (parts.length !== 3) return { hari: '-', bulan: '-', tahun: '-' };
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return { hari: '-', bulan: '-', tahun: '-' };
+    return {
+      hari: days[d.getDay()],
+      bulan: months[d.getMonth()],
+      tahun: String(d.getFullYear())
+    };
+  }
+
+  function renderSpp(mainEl, app, session, data, refresh) {
+    var now = new Date();
+    var defaultTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var initParts = getIndonesianDateParts(data.todayDate);
+
+    var sppListHtml = (data.sppPayments || [])
+      .map(function (spp) {
+        var imgHtml = spp.proofDataUrl
+          ? '<div style="margin-top:8px;"><img src="' + spp.proofDataUrl + '" alt="Bukti SPP" style="max-width:160px;border-radius:8px;border:1px solid var(--color-border);" /></div>'
+          : '';
+        return (
+          '<div class="stat-box" style="background:var(--color-white);">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '    <strong>' + app.escapeHtml(spp.hari) + ', ' + app.escapeHtml(spp.tanggal) + ' · ' + app.escapeHtml(spp.jamBayar) + '</strong>' +
+          '    <span class="' + statusBadgeClass(spp.status) + '">' + app.escapeHtml(spp.status) + '</span>' +
+          '  </div>' +
+          '  <p class="muted" style="margin:4px 0 0;font-size:0.86rem;">Bulan: <strong>' + app.escapeHtml(spp.bulan) + '</strong> · Tahun: <strong>' + app.escapeHtml(spp.tahun) + '</strong></p>' +
+          imgHtml +
+          '</div>'
+        );
+      })
+      .join('');
+
+    mainEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Upload Bukti Pembayaran SPP</h2>' +
+      '    <div id="spp-error" class="alert alert-error" style="display:none;"></div>' +
+      '    <form id="spp-form">' +
+      '      <div class="grid-auto">' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="spp-date">Tanggal Bayar</label>' +
+      '          <input id="spp-date" class="form-control" type="date" value="' + app.escapeHtml(data.todayDate) + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="spp-time">Jam Bayar</label>' +
+      '          <input id="spp-time" class="form-control" type="time" value="' + app.escapeHtml(defaultTime) + '" required />' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="grid-auto" style="margin-bottom:14px;">' +
+      '        <div class="stat-box"><div class="stat-label">Hari</div><div id="spp-hari-val" class="stat-value" style="font-size:1rem;">' + app.escapeHtml(initParts.hari) + '</div></div>' +
+      '        <div class="stat-box"><div class="stat-label">Bulan</div><div id="spp-bulan-val" class="stat-value" style="font-size:1rem;">' + app.escapeHtml(initParts.bulan) + '</div></div>' +
+      '        <div class="stat-box"><div class="stat-label">Tahun</div><div id="spp-tahun-val" class="stat-value" style="font-size:1rem;">' + app.escapeHtml(initParts.tahun) + '</div></div>' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="spp-proof">Foto Bukti Pembayaran SPP (Wajib)</label>' +
+      '        <input id="spp-proof" class="form-control" type="file" accept="image/*" required />' +
+      '        <span class="form-hint">Upload foto struk/transfer pembayaran SPP (otomatis diperkecil) untuk di-ACC Admin.</span>' +
+      '      </div>' +
+      '      <button type="submit" id="btn-submit-spp" class="btn btn-primary btn-block">Kirim Bukti SPP</button>' +
+      '    </form>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Riwayat Pembayaran SPP</h2>' +
+      '    <div class="stack-md">' + (sppListHtml || '<p class="muted">Belum ada bukti pembayaran SPP.</p>') + '</div>' +
+      '  </section>' +
+      '</div>';
+
+    var dateInput = document.getElementById('spp-date');
+    dateInput.addEventListener('change', function () {
+      var p = getIndonesianDateParts(dateInput.value);
+      document.getElementById('spp-hari-val').textContent = p.hari;
+      document.getElementById('spp-bulan-val').textContent = p.bulan;
+      document.getElementById('spp-tahun-val').textContent = p.tahun;
+    });
+
+    document.getElementById('spp-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('spp-error');
+      errEl.style.display = 'none';
+      var fileInput = document.getElementById('spp-proof');
+      var file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+      if (!file) {
+        errEl.textContent = 'Foto bukti pembayaran SPP wajib diupload.';
+        errEl.style.display = 'block';
+        return;
+      }
+      var ok = await app.showConfirm({
+        title: 'Kirim Bukti Pembayaran SPP?',
+        message: 'Bukti pembayaran akan dikirim untuk diperiksa dan di-ACC oleh Admin.',
+        confirmText: 'Ya, Kirim'
+      });
+      if (!ok) return;
+
+      var btn = document.getElementById('btn-submit-spp');
+      btn.disabled = true;
+      btn.textContent = 'Mengirim...';
+      try {
+        var compressed = await compressImageFile(file);
+        var p = getIndonesianDateParts(dateInput.value);
+        await global.ATS_API.submitSppPayment({
+          userId: session.user.id,
+          tanggal: dateInput.value,
+          hari: p.hari,
+          bulan: p.bulan,
+          tahun: p.tahun,
+          jamBayar: document.getElementById('spp-time').value,
+          proofName: compressed.name,
+          proofDataUrl: compressed.dataUrl
+        });
+        app.showToast('Bukti pembayaran SPP berhasil dikirim.', 'success');
+        await refresh();
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal mengirim bukti SPP.';
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Kirim Bukti SPP';
       }
     });
   }
@@ -552,7 +693,7 @@
   async function render(container, app, session, subRoute) {
     stopCameraScanner();
     var currentTab = subRoute || 'beranda';
-    if (['beranda', 'riwayat', 'izin', 'profil'].indexOf(currentTab) === -1) {
+    if (['beranda', 'riwayat', 'izin', 'spp', 'profil'].indexOf(currentTab) === -1) {
       currentTab = 'beranda';
     }
 
@@ -563,6 +704,8 @@
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
       izin:
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+      spp:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
       profil:
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
     };
@@ -573,6 +716,7 @@
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/siswa"><span class="bottom-nav-icon">' + navIcons.beranda + '</span><span>Beranda</span></button>' +
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/siswa/riwayat"><span class="bottom-nav-icon">' + navIcons.riwayat + '</span><span>Riwayat</span></button>' +
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'izin' ? 'active' : '') + '" data-route="#/siswa/izin"><span class="bottom-nav-icon">' + navIcons.izin + '</span><span>Izin</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'spp' ? 'active' : '') + '" data-route="#/siswa/spp"><span class="bottom-nav-icon">' + navIcons.spp + '</span><span>SPP</span></button>' +
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'profil' ? 'active' : '') + '" data-route="#/siswa/profil"><span class="bottom-nav-icon">' + navIcons.profil + '</span><span>Profil</span></button>' +
       '</nav>';
 
@@ -593,6 +737,8 @@
         renderRiwayat(mainEl, app, data);
       } else if (currentTab === 'izin') {
         renderIzin(mainEl, app, session, data, loadAndRender);
+      } else if (currentTab === 'spp') {
+        renderSpp(mainEl, app, session, data, loadAndRender);
       } else if (currentTab === 'profil') {
         renderProfil(mainEl, app, session, data);
       }

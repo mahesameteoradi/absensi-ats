@@ -61,6 +61,10 @@
           parsed.spList = [];
           changed = true;
         }
+        if (!Array.isArray(parsed.sppPayments)) {
+          parsed.sppPayments = [];
+          changed = true;
+        }
         if (!Array.isArray(parsed.programs) || !parsed.programs.length) {
           parsed.programs = ['Tokyo Class'];
           changed = true;
@@ -354,6 +358,14 @@
           return a.tanggal < b.tanggal ? 1 : -1;
         });
 
+      var studentSpps = (db.sppPayments || [])
+        .filter(function (spp) {
+          return spp.userId === userId;
+        })
+        .sort(function (a, b) {
+          return a.createdAt < b.createdAt ? 1 : -1;
+        });
+
       return {
         settings: Object.assign({}, db.settings),
         todayDate: todayDate,
@@ -370,6 +382,7 @@
         history: userHistory,
         leaveRequests: leaveRequests,
         spList: studentSps,
+        sppPayments: studentSpps,
         deviceId: getDeviceId()
       };
     },
@@ -582,6 +595,61 @@
       db.leaveRequests.unshift(newReq);
       saveDb(db);
       return newReq;
+    },
+
+    async submitSppPayment(payload) {
+      var db = loadDb();
+      db.sppPayments = db.sppPayments || [];
+      var tanggal = String(payload.tanggal || '').trim();
+      var hari = String(payload.hari || '').trim();
+      var bulan = String(payload.bulan || '').trim();
+      var tahun = String(payload.tahun || '').trim();
+      var jamBayar = String(payload.jamBayar || '').trim();
+      var proofDataUrl = String(payload.proofDataUrl || '').trim();
+
+      if (!tanggal || !hari || !bulan || !tahun || !jamBayar) {
+        throw new Error('Tanggal, hari, bulan, tahun, dan jam bayar wajib diisi.');
+      }
+      if (!proofDataUrl) {
+        throw new Error('Foto bukti pembayaran SPP wajib diupload.');
+      }
+
+      var newSpp = {
+        id: 'SPP-' + Date.now().toString().slice(-6),
+        userId: payload.userId,
+        tanggal: tanggal,
+        hari: hari,
+        bulan: bulan,
+        tahun: tahun,
+        jamBayar: jamBayar,
+        proofName: payload.proofName || 'bukti_spp.jpg',
+        proofDataUrl: proofDataUrl,
+        status: 'Menunggu',
+        createdAt: new Date().toISOString(),
+        reviewedBy: null,
+        reviewedAt: null
+      };
+
+      db.sppPayments.unshift(newSpp);
+      saveDb(db);
+      return newSpp;
+    },
+
+    async reviewSppPayment(payload) {
+      var db = loadDb();
+      db.sppPayments = db.sppPayments || [];
+      var item = db.sppPayments.find(function (s) {
+        return s.id === payload.paymentId;
+      });
+      if (!item) throw new Error('Data pembayaran SPP tidak ditemukan.');
+      if (payload.status !== 'Disetujui' && payload.status !== 'Ditolak') {
+        throw new Error('Status persetujuan SPP tidak valid.');
+      }
+      item.status = payload.status;
+      item.reviewedBy = payload.reviewerId;
+      item.reviewedAt = new Date().toISOString();
+      saveDb(db);
+      return item;
     },
 
     async getTeacherDashboardData(teacherId) {
@@ -1010,6 +1078,23 @@
           });
         });
 
+      var sppPayments = (db.sppPayments || [])
+        .slice()
+        .sort(function (a, b) {
+          return a.createdAt < b.createdAt ? 1 : -1;
+        })
+        .map(function (spp) {
+          var u = userMap[spp.userId];
+          return Object.assign({}, spp, {
+            userName: u ? u.name : spp.userId,
+            userKelas: u ? u.kelas : ''
+          });
+        });
+
+      var pendingSppCount = sppPayments.filter(function (spp) {
+        return spp.status === 'Menunggu';
+      }).length;
+
       return {
         todayDate: todayDate,
         currentMonth: currentMonth,
@@ -1017,9 +1102,11 @@
         totalActiveStudents: activeStudents.length,
         todayCounts: counts,
         pendingLeavesCount: pendingLeavesCount,
+        pendingSppCount: pendingSppCount,
         limitAlerts: limitAlerts,
         needSpList: needSpList,
         spList: spList,
+        sppPayments: sppPayments,
         programs: (db.programs || ['Tokyo Class']).slice(),
         users: users,
         attendanceList: attendanceList,
@@ -1542,6 +1629,16 @@
   api.markSpDelivered = async function (spId) {
     if (!getBackendUrl()) return localApi.markSpDelivered(spId);
     return callRemote('markSpDelivered', { spId: spId });
+  };
+
+  api.submitSppPayment = async function (payload) {
+    if (!getBackendUrl()) return localApi.submitSppPayment(payload);
+    return callRemote('submitSppPayment', payload);
+  };
+
+  api.reviewSppPayment = async function (payload) {
+    if (!getBackendUrl()) return localApi.reviewSppPayment(payload);
+    return callRemote('reviewSppPayment', payload);
   };
 
   global.ATS_API = api;

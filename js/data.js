@@ -35,6 +35,7 @@
       leaveRequests: [],
       correctionLogs: [],
       spList: [],
+      sppPayments: [],
       programs: ['Tokyo Class'],
       settings: {
         schoolName: 'Akatsuki Tourism School',
