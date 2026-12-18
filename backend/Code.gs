@@ -45,21 +45,39 @@ function doGet(e) {
   });
 }
 
+var _reqSheetCache = {};
+
 function doPost(e) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  _reqSheetCache = {};
+  var bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+  var req = JSON.parse(bodyText);
+  var action = req.action || '';
+  var payload = req.payload || {};
+
+  var readOnlyActions = {
+    ping: true,
+    getSettings: true,
+    getStudentDashboardData: true,
+    getTeacherDashboardData: true,
+    getAdminDashboardData: true,
+    getRecap: true
+  };
+
+  var lock = null;
+  if (!readOnlyActions[action]) {
+    lock = LockService.getScriptLock();
+    lock.waitLock(15000);
+  }
+
   try {
     ensureDatabase_();
-    var bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
-    var req = JSON.parse(bodyText);
-    var action = req.action || '';
-    var payload = req.payload || {};
     var result = dispatchAction_(action, payload);
     return jsonOut_({ ok: true, data: result });
   } catch (err) {
     return jsonOut_({ ok: false, error: err && err.message ? err.message : String(err) });
   } finally {
-    lock.releaseLock();
+    _reqSheetCache = {};
+    if (lock) lock.releaseLock();
   }
 }
 
@@ -82,6 +100,10 @@ function getSs_() {
 }
 
 function ensureDatabase_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ats_db_ready_v3') === '1') {
+    return;
+  }
   var ss = getSs_();
   var createdAny = false;
   Object.keys(HEADERS).forEach(function (name) {
@@ -101,6 +123,7 @@ function ensureDatabase_() {
   if (createdAny || readAll_(SHEET_NAMES.USERS).length === 0) {
     seedInitialData_();
   }
+  props.setProperty('ats_db_ready_v3', '1');
 }
 
 function seedInitialData_() {
@@ -153,27 +176,37 @@ function normalizeCellValue_(header, val) {
 }
 
 function readAll_(sheetName) {
+  if (_reqSheetCache[sheetName]) {
+    return _reqSheetCache[sheetName];
+  }
   var sh = getSs_().getSheetByName(sheetName);
   var lastRow = sh.getLastRow();
-  if (lastRow < 2) return [];
+  if (lastRow < 2) {
+    _reqSheetCache[sheetName] = [];
+    return [];
+  }
   var headers = HEADERS[sheetName];
   var values = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
-  return values.map(function (row, idx) {
+  var mapped = values.map(function (row, idx) {
     var obj = { _row: idx + 2 };
     headers.forEach(function (h, c) {
       obj[h] = normalizeCellValue_(h, row[c]);
     });
     return obj;
   });
+  _reqSheetCache[sheetName] = mapped;
+  return mapped;
 }
 
 function appendRows_(sheetName, rows) {
   if (!rows || !rows.length) return;
+  delete _reqSheetCache[sheetName];
   var sh = getSs_().getSheetByName(sheetName);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADERS[sheetName].length).setValues(rows);
 }
 
 function updateRow_(sheetName, rowIndex, obj) {
+  delete _reqSheetCache[sheetName];
   var sh = getSs_().getSheetByName(sheetName);
   var headers = HEADERS[sheetName];
   var rowValues = headers.map(function (h) {
@@ -1114,6 +1147,7 @@ function handleGetRecap_(p) {
   var batasIzin = Number(settings.batasIzin != null ? settings.batasIzin : 3);
   var users = readAll_(SHEET_NAMES.USERS);
   var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var spAll = readAll_(SHEET_NAMES.SP);
 
   var targetUsers = users.filter(function (u) {
     if (String(u.role) !== 'siswa') return false;
@@ -1132,7 +1166,6 @@ function handleGetRecap_(p) {
       });
       var alpaState = c.Alpa > batasAlpa ? 'exceeded' : c.Alpa === batasAlpa ? 'warning' : 'normal';
       var izinState = c.Izin > batasIzin ? 'exceeded' : c.Izin === batasIzin ? 'warning' : 'normal';
-      var spAll = readAll_(SHEET_NAMES.SP);
       var monthSps = spAll.filter(function (sp) {
         return String(sp.userId) === String(u.id) && String(sp.bulan) === String(month);
       });
