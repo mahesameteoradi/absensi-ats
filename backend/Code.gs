@@ -314,6 +314,28 @@ function setSettingKey_(key, value) {
   }
 }
 
+function resetTransactionalData_() {
+  var ss = getSs_();
+  var sheetsToClear = [
+    SHEET_NAMES.SESSIONS,
+    SHEET_NAMES.ATTENDANCE,
+    SHEET_NAMES.LEAVES,
+    SHEET_NAMES.CORRECTIONS,
+    SHEET_NAMES.SP,
+    SHEET_NAMES.SPP
+  ];
+  sheetsToClear.forEach(function (name) {
+    delete _reqSheetCache[name];
+    var sh = ss.getSheetByName(name);
+    if (sh && sh.getLastRow() > 1) {
+      sh.getRange(2, 1, sh.getLastRow() - 1, HEADERS[name].length).clearContent();
+    }
+  });
+  setSettingKey_('activeQrCode', '');
+  setSettingKey_('activeQrExpiresAt', 0);
+  return true;
+}
+
 function calcDistanceMeter_(lat1, lng1, lat2, lng2) {
   var R = 6371000;
   var toRad = function (deg) {
@@ -333,8 +355,7 @@ function dispatchAction_(action, p) {
     case 'ping':
       return { status: 'online', timestamp: new Date().toISOString() };
     case 'resetDemoData':
-      seedInitialData_();
-      return true;
+      return resetTransactionalData_();
     case 'login':
       return handleLogin_(p);
     case 'changePin':

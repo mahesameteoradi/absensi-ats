@@ -73,17 +73,27 @@
       return;
     }
     var ok = await showConfirm({
-      title: 'Reset Seluruh Data?',
-      message: 'Semua akun baru, riwayat absensi, pengajuan izin, dan pengaturan akan dikembalikan ke kondisi awal.',
+      title: 'Reset Data Transaksi?',
+      message: 'Seluruh riwayat sesi, absensi, izin, koreksi, SP, dan bukti SPP akan dihapus. Akun pengguna, kata sandi/PIN, dan pengaturan sekolah tetap dipertahankan.',
       confirmText: 'Ya, Reset Data',
       danger: true
     });
     if (!ok) return;
-    await global.ATS_API.resetDemoData();
-    currentSession = null;
-    showToast('Data berhasil direset.', 'success');
-    global.location.hash = '#/login';
-    renderRoute();
+    try {
+      await global.ATS_API.resetDemoData();
+      await showResultModal({
+        type: 'success',
+        title: 'Data Berhasil Direset',
+        message: 'Seluruh data absensi, sesi, izin, SP, dan SPP telah dibersihkan. Akun dan kata sandi tetap aman.'
+      });
+      renderRoute();
+    } catch (err) {
+      await showResultModal({
+        type: 'error',
+        title: 'Gagal Reset Data',
+        message: err.message || 'Gagal mereset data.'
+      });
+    }
   }
 
   function renderLogoHtml(wrapClass) {

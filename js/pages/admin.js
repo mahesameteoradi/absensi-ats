@@ -1417,9 +1417,9 @@
       '    </div>' +
       '  </section>' +
       '  <section class="card">' +
-      '    <h2 class="card-title">Reset Data Demo</h2>' +
-      '    <p class="muted">Mengembalikan seluruh akun, riwayat 2 minggu, pengajuan izin, dan pengaturan ke kondisi awal.</p>' +
-      '    <button type="button" id="btn-reset-demo-settings" class="btn btn-danger">Reset data demo</button>' +
+      '    <h2 class="card-title">Reset Data Absensi &amp; Transaksi</h2>' +
+      '    <p class="muted">Menghapus seluruh riwayat sesi, absensi, pengajuan izin, koreksi, SP, dan bukti SPP. Akun pengguna, kata sandi/PIN, dan pengaturan sekolah tetap dipertahankan.</p>' +
+      '    <button type="button" id="btn-reset-demo-settings" class="btn btn-danger">Reset Data (Pertahankan Akun)</button>' +
       '  </section>' +
       '</div>';
 

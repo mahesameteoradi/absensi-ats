@@ -150,9 +150,16 @@
     },
 
     async resetDemoData() {
-      var fresh = global.ATS_DATA.buildInitialData();
-      saveDb(fresh);
-      localStorage.removeItem(SESSION_KEY);
+      var db = loadDb();
+      db.sessions = [];
+      db.attendance = [];
+      db.leaveRequests = [];
+      db.correctionLogs = [];
+      db.spList = [];
+      db.sppPayments = [];
+      db.activeSession = null;
+      db.qrToken = null;
+      saveDb(db);
       return true;
     },
 
@@ -1542,7 +1549,6 @@
     clearRemoteCache();
     if (!getBackendUrl()) return localApi.resetDemoData();
     await callRemote('resetDemoData', {});
-    localStorage.removeItem(SESSION_KEY);
     return true;
   };
 
