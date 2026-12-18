@@ -22,19 +22,48 @@
   async function callRemote(action, payload) {
     var url = getBackendUrl();
     if (!url) throw new Error('URL Backend Google Apps Script belum diatur.');
-    var res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: action, payload: payload || {} })
-    });
-    if (!res.ok) {
-      throw new Error('Gagal menghubungi server (' + res.status + ').');
+
+    var maxAttempts = action === 'submitStudentAttendance' || action === 'teacherCheckInOut' ? 3 : 2;
+    var lastErr = null;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        var res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: action, payload: payload || {} })
+        });
+        if (!res.ok) {
+          throw new Error('Gagal menghubungi server (' + res.status + ').');
+        }
+        var json = await res.json();
+        if (!json || !json.ok) {
+          var serverErr = (json && json.error) || 'Terjadi kesalahan pada backend.';
+          // Jangan retry jika error validasi bisnis
+          if (serverErr.indexOf('Lock') === -1 && serverErr.indexOf('sibuk') === -1) {
+            throw new Error(serverErr);
+          }
+          lastErr = new Error(serverErr);
+        } else {
+          return json.data;
+        }
+      } catch (err) {
+        lastErr = err;
+        var msg = String(err && err.message ? err.message : '');
+        var isTransient =
+          msg.indexOf('Failed to fetch') !== -1 ||
+          msg.indexOf('NetworkError') !== -1 ||
+          msg.indexOf('Lock') !== -1 ||
+          msg.indexOf('429') !== -1 ||
+          msg.indexOf('503') !== -1;
+        if (!isTransient || attempt === maxAttempts) {
+          throw err;
+        }
+      }
+      await new Promise(function (r) {
+        setTimeout(r, 500 + Math.round(Math.random() * 600));
+      });
     }
-    var json = await res.json();
-    if (!json || !json.ok) {
-      throw new Error((json && json.error) || 'Terjadi kesalahan pada backend.');
-    }
-    return json.data;
+    throw lastErr || new Error('Gagal menghubungi server.');
   }
 
   function getDeviceId() {

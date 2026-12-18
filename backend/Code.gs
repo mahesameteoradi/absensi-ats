@@ -88,7 +88,7 @@ function doPost(e) {
   var lock = null;
   if (!isReadOnly) {
     lock = LockService.getScriptLock();
-    lock.waitLock(15000);
+    lock.waitLock(30000);
   }
 
   try {

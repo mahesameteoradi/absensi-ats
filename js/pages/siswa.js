@@ -61,7 +61,7 @@
       reader.onload = function (ev) {
         var img = new Image();
         img.onload = function () {
-          var maxW = 360;
+          var maxW = 300;
           var scale = img.width > maxW ? maxW / img.width : 1;
           var canvas = document.createElement('canvas');
           canvas.width = Math.round(img.width * scale);
@@ -70,7 +70,7 @@
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           resolve({
             name: file.name,
-            dataUrl: canvas.toDataURL('image/jpeg', 0.6)
+            dataUrl: canvas.toDataURL('image/jpeg', 0.55)
           });
         };
         img.onerror = function () {
@@ -464,11 +464,21 @@
           proofName: compressed.name,
           proofDataUrl: compressed.dataUrl
         });
-        app.showToast('Pengajuan izin berhasil dikirim.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Pengajuan Izin Terkirim',
+          message: 'Pengajuan izin beserta foto bukti berhasil dikirim dan menunggu persetujuan Admin.'
+        });
         await refresh();
       } catch (err) {
-        errEl.textContent = err.message || 'Gagal mengirim pengajuan.';
+        var msg = err.message || 'Gagal mengirim pengajuan.';
+        errEl.textContent = msg;
         errEl.style.display = 'block';
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Mengirim Izin',
+          message: msg
+        });
       } finally {
         btn.disabled = false;
         btn.textContent = 'Kirim Pengajuan';
@@ -593,11 +603,21 @@
           proofName: compressed.name,
           proofDataUrl: compressed.dataUrl
         });
-        app.showToast('Bukti pembayaran SPP berhasil dikirim.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Bukti SPP Terkirim',
+          message: 'Bukti pembayaran SPP berhasil dikirim dan menunggu ACC Admin.'
+        });
         await refresh();
       } catch (err) {
-        errEl.textContent = err.message || 'Gagal mengirim bukti SPP.';
+        var sppErrMsg = err.message || 'Gagal mengirim bukti SPP.';
+        errEl.textContent = sppErrMsg;
         errEl.style.display = 'block';
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Mengirim Bukti SPP',
+          message: sppErrMsg
+        });
       } finally {
         btn.disabled = false;
         btn.textContent = 'Kirim Bukti SPP';
