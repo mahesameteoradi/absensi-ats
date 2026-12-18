@@ -1053,6 +1053,22 @@ function handleGetRecap_(p) {
       });
       var alpaState = c.Alpa > batasAlpa ? 'exceeded' : c.Alpa === batasAlpa ? 'warning' : 'normal';
       var izinState = c.Izin > batasIzin ? 'exceeded' : c.Izin === batasIzin ? 'warning' : 'normal';
+      var spAll = readAll_(SHEET_NAMES.SP);
+      var monthSps = spAll.filter(function (sp) {
+        return String(sp.userId) === String(u.id) && String(sp.bulan) === String(month);
+      });
+      var spStatus = 'none';
+      var spLabel = '-';
+      if (monthSps.length > 0) {
+        spStatus = 'red';
+        spLabel = monthSps.map(function (s) { return s.nomor; }).join(', ');
+      } else if (alpaState === 'exceeded' || izinState === 'exceeded') {
+        spStatus = 'yellow';
+        spLabel = 'Perlu SP';
+      } else if (alpaState === 'warning' || izinState === 'warning') {
+        spStatus = 'yellow';
+        spLabel = 'Peringatan';
+      }
       return {
         id: String(u.id),
         name: String(u.name),
@@ -1064,6 +1080,8 @@ function handleGetRecap_(p) {
         Alpa: c.Alpa,
         alpaState: alpaState,
         izinState: izinState,
+        spStatus: spStatus,
+        spLabel: spLabel,
         reachesOrExceedsLimit: alpaState !== 'normal' || izinState !== 'normal'
       };
     })

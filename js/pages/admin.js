@@ -730,7 +730,7 @@
       '  </div>' +
       '  <div class="table-wrap">' +
       '    <table class="table">' +
-      '      <thead><tr><th>ID</th><th>Nama</th><th>Program</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Status Batas</th></tr></thead>' +
+      '      <thead><tr><th>ID</th><th>Nama</th><th>Program</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Status Batas</th><th>SP</th></tr></thead>' +
       '      <tbody id="recap-tbody"></tbody>' +
       '    </table>' +
       '  </div>' +
@@ -756,6 +756,13 @@
               if (r.izinState === 'exceeded') limitBadges.push('<span class="badge badge-alpa">Melebihi Izin</span>');
               else if (r.izinState === 'warning') limitBadges.push('<span class="badge badge-terlambat">Batas Izin</span>');
 
+              var spHtml =
+                r.spStatus === 'red'
+                  ? '<span class="badge badge-alpa">' + app.escapeHtml(r.spLabel) + '</span>'
+                  : r.spStatus === 'yellow'
+                  ? '<span class="badge badge-terlambat">' + app.escapeHtml(r.spLabel) + '</span>'
+                  : '<span class="muted">-</span>';
+
               return (
                 '<tr>' +
                 '  <td><code>' + app.escapeHtml(r.id) + '</code></td>' +
@@ -767,11 +774,12 @@
                 '  <td>' + r.Sakit + '</td>' +
                 '  <td>' + r.Alpa + '</td>' +
                 '  <td>' + (limitBadges.length ? limitBadges.join(' ') : '<span class="badge badge-hadir">Aman</span>') + '</td>' +
+                '  <td>' + spHtml + '</td>' +
                 '</tr>'
               );
             })
             .join('')
-        : '<tr><td colspan="9" class="muted">Tidak ada data yang cocok pada bulan ini.</td></tr>';
+        : '<tr><td colspan="10" class="muted">Tidak ada data yang cocok pada bulan ini.</td></tr>';
     }
 
     ['recap-month', 'recap-user', 'recap-limit-filter'].forEach(function (id) {
@@ -780,7 +788,7 @@
 
     document.getElementById('btn-download-csv').addEventListener('click', function () {
       var monthVal = document.getElementById('recap-month').value || defaultMonth;
-      var header = ['ID', 'Nama', 'Program', 'Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa'];
+      var header = ['ID', 'Nama', 'Program', 'Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa', 'SP'];
       var lines = [header.join(',')];
       currentRecapRows.forEach(function (r) {
         var row = [
@@ -791,7 +799,8 @@
           r.Terlambat,
           r.Izin,
           r.Sakit,
-          r.Alpa
+          r.Alpa,
+          '"' + String(r.spLabel || '-').replace(/"/g, '""') + '"'
         ];
         lines.push(row.join(','));
       });
