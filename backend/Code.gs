@@ -111,13 +111,7 @@ function seedInitialData_() {
   });
 
   var users = [
-    ['G001', 'Budi Santoso, S.Par.', 'guru', false, '654321', '654321', false, true, '', 'Pengampu Tokyo Class'],
-    ['A001', 'Siti Rahmawati', 'admin', true, '654321', '654321', false, true, '', 'Tata Usaha / Admin'],
-    ['2026001', 'Ayu Lestari', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
-    ['2026002', 'Bagas Pratama', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
-    ['2026003', 'Citra Dewi', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
-    ['2026004', 'Dimas Saputra', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
-    ['2026005', 'Eka Putri', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class']
+    ['ADMIN160604', 'Administrator ATS', 'admin', true, '!^06)$', '!^06)$', false, true, '', 'Admin']
   ];
   appendRows_(SHEET_NAMES.USERS, users);
 

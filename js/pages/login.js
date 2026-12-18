@@ -17,22 +17,19 @@
       '    <form id="login-form" novalidate>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="login-id">ID Pengguna</label>' +
-      '        <input id="login-id" class="form-control" type="text" placeholder="Contoh: 2026001 atau G001" autocomplete="username" required />' +
+      '        <input id="login-id" class="form-control" type="text" placeholder="Masukkan ID Pengguna" autocomplete="username" required />' +
       '      </div>' +
       '      <div class="form-group">' +
-      '        <label class="form-label" for="login-pin">PIN (6 angka)</label>' +
-      app.renderPinInput('login-pin', 'Masukkan 6 angka PIN', 'autocomplete="current-password"') +
+      '        <label class="form-label" for="login-pin">PIN / Kata Sandi</label>' +
+      '        <div class="pin-input-wrap">' +
+      '          <input id="login-pin" class="form-control" type="password" placeholder="Masukkan PIN / Kata Sandi" autocomplete="current-password" required />' +
+      '          <button type="button" class="pin-toggle-btn" data-pin-target="login-pin" aria-label="Tampilkan PIN">' +
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+      '          </button>' +
+      '        </div>' +
       '      </div>' +
       '      <button type="submit" id="login-submit" class="btn btn-primary btn-block">Masuk</button>' +
       '    </form>' +
-      '    <div class="demo-accounts-box">' +
-      '      <strong>Akun Demo:</strong>' +
-      '      <ul>' +
-      '        <li>Siswa: <code>2026001</code> s.d. <code>2026005</code> (PIN awal: <code>123456</code>)</li>' +
-      '        <li>Guru: <code>G001</code> (PIN: <code>654321</code>)</li>' +
-      '        <li>Admin: <code>A001</code> (PIN: <code>654321</code>)</li>' +
-      '      </ul>' +
-      '    </div>' +
       '  </section>' +
       '</main>';
 

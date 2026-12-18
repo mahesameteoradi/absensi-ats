@@ -5,8 +5,8 @@
 (function (global) {
   'use strict';
 
-  var DB_KEY = 'ats_demo_db_v1';
-  var SESSION_KEY = 'ats_demo_session_v1';
+  var DB_KEY = 'ats_prod_db_v1';
+  var SESSION_KEY = 'ats_prod_session_v1';
   var DEVICE_KEY = 'ats_demo_device_id_v1';
   var GAS_URL_KEY = 'ats_gas_webapp_url_v1';
 
@@ -55,34 +55,8 @@
     }
     try {
       var parsed = JSON.parse(raw);
-      // Pastikan akun Admin terpisah (A001) tersedia jika DB berasal dari versi sebelumnya
       if (parsed && Array.isArray(parsed.users)) {
         var changed = false;
-        var hasAdmin = parsed.users.some(function (u) {
-          return u.id === 'A001';
-        });
-        if (!hasAdmin) {
-          parsed.users.push({
-            id: 'A001',
-            name: 'Siti Rahmawati',
-            role: 'admin',
-            canAdmin: true,
-            pin: '654321',
-            initialPin: '654321',
-            mustChangePin: false,
-            active: true,
-            boundDeviceId: null,
-            kelas: 'Tata Usaha / Admin'
-          });
-          changed = true;
-        }
-        var guruUser = parsed.users.find(function (u) {
-          return u.id === 'G001';
-        });
-        if (guruUser && guruUser.canAdmin) {
-          guruUser.canAdmin = false;
-          changed = true;
-        }
         if (!Array.isArray(parsed.spList)) {
           parsed.spList = [];
           changed = true;
