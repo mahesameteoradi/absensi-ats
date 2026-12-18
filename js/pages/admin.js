@@ -713,12 +713,15 @@
     });
     var yearOptions = Object.keys(yearsSet).sort().reverse();
 
-    var state = {
+    var state = (renderSppAdmin._state = renderSppAdmin._state || {
       tab: 'tahunan', // 'tahunan' | 'antrean'
       year: currentYear,
       selectedUserId: null,
       statusFilter: 'ALL'
-    };
+    });
+    if (yearOptions.indexOf(state.year) === -1) {
+      state.year = currentYear;
+    }
 
     function bindSppActions(scopeEl) {
       scopeEl.querySelectorAll('.btn-approve-spp').forEach(function (btn) {
@@ -842,10 +845,10 @@
       } else if (state.selectedUserId) {
         // Tampilan Detail Per Bulan (Jan - Des) untuk 1 Siswa
         var stu = students.find(function (u) {
-          return u.id === state.selectedUserId;
+          return String(u.id) === String(state.selectedUserId);
         }) || { id: state.selectedUserId, name: state.selectedUserId, kelas: '-' };
         var userYearSpps = list.filter(function (s) {
-          return s.userId === stu.id && String(s.tahun) === state.year;
+          return String(s.userId) === String(stu.id) && String(s.tahun) === String(state.year);
         });
 
         var monthCards = monthsOrder
@@ -918,7 +921,7 @@
         var studentRows = students
           .map(function (stu) {
             var spps = list.filter(function (s) {
-              return s.userId === stu.id && String(s.tahun) === state.year;
+              return String(s.userId) === String(stu.id) && String(s.tahun) === String(state.year);
             });
             var lunasCount = 0;
             var pendingCount = 0;
@@ -973,7 +976,7 @@
           var lines = [header.join(',')];
           students.forEach(function (stu) {
             var spps = list.filter(function (s) {
-              return s.userId === stu.id && String(s.tahun) === state.year;
+              return String(s.userId) === String(stu.id) && String(s.tahun) === String(state.year);
             });
             var cols = [
               stu.id,

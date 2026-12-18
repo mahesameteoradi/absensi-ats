@@ -203,6 +203,9 @@ function normalizeCellValue_(header, val) {
     }
     return val.toISOString();
   }
+  if (header === 'id' || header === 'userId' || header === 'studentId') {
+    return val !== undefined && val !== null && val !== '' ? String(val) : '';
+  }
   return val;
 }
 
