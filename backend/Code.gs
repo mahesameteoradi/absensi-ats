@@ -796,12 +796,15 @@ function handleCloseSession_(p) {
   });
 
   var alpaCount = 0;
+  var existingAlpaCount = 0;
   var rowsToAdd = [];
   activeStudents.forEach(function (stu) {
-    var hasAtt = attendance.some(function (a) {
+    var existingAtt = attendance.find(function (a) {
       return String(a.userId) === String(stu.id) && String(a.date) === todayDate;
     });
-    if (!hasAtt) {
+    if (existingAtt) {
+      if (String(existingAtt.status) === 'Alpa') existingAlpaCount++;
+    } else {
       var approved = leaves.find(function (lr) {
         return String(lr.userId) === String(stu.id) && String(lr.date) === todayDate && String(lr.status) === 'Disetujui';
       });
@@ -822,14 +825,23 @@ function handleCloseSession_(p) {
   });
   appendRows_(SHEET_NAMES.ATTENDANCE, rowsToAdd);
 
-  ses.status = 'closed';
-  ses.closedAt = new Date().toISOString();
-  ses.closedBy = p.teacherId;
-  updateRow_(SHEET_NAMES.SESSIONS, ses._row, ses);
+  sessions.forEach(function (sItem) {
+    if (String(sItem.date) === todayDate && String(sItem.status) === 'open') {
+      sItem.status = 'closed';
+      sItem.closedAt = new Date().toISOString();
+      sItem.closedBy = p.teacherId;
+      updateRow_(SHEET_NAMES.SESSIONS, sItem._row, sItem);
+    }
+  });
   setSettingKey_('activeQrCode', '');
   setSettingKey_('activeQrExpiresAt', 0);
 
-  return { session: ses, alpaCount: alpaCount };
+  return {
+    session: ses,
+    alpaCount: alpaCount,
+    existingAlpaCount: existingAlpaCount,
+    totalAlpaCount: alpaCount + existingAlpaCount
+  };
 }
 
 function handleGetAdminDashboard_() {

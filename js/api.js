@@ -894,11 +894,14 @@
       });
 
       var alpaCount = 0;
+      var existingAlpaCount = 0;
       activeStudents.forEach(function (stu) {
-        var hasAtt = db.attendance.some(function (a) {
+        var existingAtt = db.attendance.find(function (a) {
           return a.userId === stu.id && a.date === todayDate;
         });
-        if (!hasAtt) {
+        if (existingAtt) {
+          if (existingAtt.status === 'Alpa') existingAlpaCount++;
+        } else {
           var approvedLeave = db.leaveRequests.find(function (lr) {
             return lr.userId === stu.id && lr.date === todayDate && lr.status === 'Disetujui';
           });
@@ -934,7 +937,9 @@
 
       return {
         session: closedSession,
-        alpaCount: alpaCount
+        alpaCount: alpaCount,
+        existingAlpaCount: existingAlpaCount,
+        totalAlpaCount: alpaCount + existingAlpaCount
       };
     },
 

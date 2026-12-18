@@ -294,10 +294,27 @@
         if (!ok) return;
         try {
           var res = await global.ATS_API.closeSession(session.user.id);
-          app.showToast('Sesi ditutup. Otomatis Alpa: ' + res.alpaCount + ' siswa.', 'success');
+          var totalAlpa = res.totalAlpaCount != null ? res.totalAlpaCount : res.alpaCount;
+          var existingAlpa = res.existingAlpaCount || 0;
+          await app.showResultModal({
+            type: 'success',
+            title: 'Sesi Ditutup',
+            message:
+              'Total Alpa pada sesi ini: ' +
+              totalAlpa +
+              ' siswa (belum absen: ' +
+              res.alpaCount +
+              ', di luar jangkauan/lainnya: ' +
+              existingAlpa +
+              ').'
+          });
           await refresh();
         } catch (err) {
-          app.showToast(err.message || 'Gagal menutup sesi.', 'error');
+          await app.showResultModal({
+            type: 'error',
+            title: 'Gagal Menutup Sesi',
+            message: err.message || 'Gagal menutup sesi.'
+          });
         }
       });
     }
