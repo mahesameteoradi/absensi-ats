@@ -420,9 +420,18 @@
     });
   }
 
-  // A2 & A3: Kelola Pengguna, Reset PIN, Reset Ikatan HP
+  // A2 & A3: Kelola Pengguna, Reset PIN, Reset Ikatan HP (terpisah tab Siswa / Guru / Admin)
   function renderPengguna(contentEl, app, session, data, refresh) {
-    var rows = data.users
+    var activeRoleTab = renderPengguna._roleTab || 'siswa';
+    var siswaCount = data.users.filter(function (u) { return u.role === 'siswa'; }).length;
+    var guruCount = data.users.filter(function (u) { return u.role === 'guru'; }).length;
+    var adminCount = data.users.filter(function (u) { return u.role === 'admin'; }).length;
+
+    var filteredUsers = data.users.filter(function (u) {
+      return activeRoleTab === 'ALL' || u.role === activeRoleTab;
+    });
+
+    var rows = filteredUsers
       .map(function (u) {
         var isSelf = u.id === session.user.id;
         return (
@@ -451,20 +460,33 @@
 
     contentEl.innerHTML =
       '<div class="card">' +
-      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
-      '    <h2 class="card-title" style="margin:0;">Kelola Siswa &amp; Guru</h2>' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '    <h2 class="card-title" style="margin:0;">Kelola Pengguna</h2>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
       '      <button type="button" id="btn-import-excel" class="btn btn-outline btn-sm">Import Excel</button>' +
       '      <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Akun</button>' +
       '    </div>' +
       '  </div>' +
+      '  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'siswa' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="siswa">Siswa (' + siswaCount + ')</button>' +
+      '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'guru' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="guru">Guru (' + guruCount + ')</button>' +
+      '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'admin' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="admin">Admin (' + adminCount + ')</button>' +
+      '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'ALL' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="ALL">Semua (' + data.users.length + ')</button>' +
+      '  </div>' +
       '  <div class="table-wrap">' +
       '    <table class="table">' +
-      '      <thead><tr><th>ID</th><th>Nama &amp; Kelas</th><th>Peran</th><th>Status</th><th>HP Terikat</th><th>Aksi</th></tr></thead>' +
-      '      <tbody>' + rows + '</tbody>' +
+      '      <thead><tr><th>ID</th><th>Nama &amp; Program</th><th>Peran</th><th>Status</th><th>HP Terikat</th><th>Aksi</th></tr></thead>' +
+      '      <tbody>' + (rows || '<tr><td colspan="6" class="muted">Belum ada akun pada kategori ini.</td></tr>') + '</tbody>' +
       '    </table>' +
       '  </div>' +
       '</div>';
+
+    contentEl.querySelectorAll('.btn-role-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        renderPengguna._roleTab = btn.getAttribute('data-roletab');
+        renderPengguna(contentEl, app, session, data, refresh);
+      });
+    });
 
     document.getElementById('btn-add-user').addEventListener('click', function () {
       openUserModal(app, null, refresh);
@@ -536,14 +558,22 @@
     });
   }
 
-  // A4 & A8: Data Absensi dengan Pencarian & Riwayat Koreksi
+  // A4 & A8: Data Absensi dengan Pencarian (terpisah Siswa & Guru) & Riwayat Koreksi
   function renderAbsensi(contentEl, app, data) {
+    var activeAbsensiTab = renderAbsensi._tab || 'siswa';
+    var siswaAttCount = data.attendanceList.filter(function (a) { return a.userRole === 'siswa'; }).length;
+    var guruAttCount = data.attendanceList.filter(function (a) { return a.userRole === 'guru'; }).length;
+
     contentEl.innerHTML =
       '<div class="stack-md">' +
       '  <section class="card">' +
       '    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
       '      <h2 class="card-title" style="margin:0;">Data Absensi</h2>' +
       '      <input id="search-absensi" class="form-control" style="max-width:280px;" type="search" placeholder="Cari nama, ID, tanggal, status..." />' +
+      '    </div>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '      <button type="button" class="btn btn-sm ' + (activeAbsensiTab === 'siswa' ? 'btn-primary' : 'btn-outline') + ' btn-absensi-tab" data-atab="siswa">Absensi Siswa (' + siswaAttCount + ')</button>' +
+      '      <button type="button" class="btn btn-sm ' + (activeAbsensiTab === 'guru' ? 'btn-primary' : 'btn-outline') + ' btn-absensi-tab" data-atab="guru">Absensi Guru (' + guruAttCount + ')</button>' +
       '    </div>' +
       '    <div class="table-wrap">' +
       '      <table class="table">' +
@@ -585,6 +615,7 @@
     function renderRows(query) {
       var q = String(query || '').trim().toLowerCase();
       var filtered = data.attendanceList.filter(function (a) {
+        if (a.userRole !== activeAbsensiTab) return false;
         if (!q) return true;
         return (
           a.userName.toLowerCase().indexOf(q) !== -1 ||
@@ -612,6 +643,13 @@
             .join('')
         : '<tr><td colspan="7" class="muted">Tidak ada data yang cocok.</td></tr>';
     }
+
+    contentEl.querySelectorAll('.btn-absensi-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        renderAbsensi._tab = btn.getAttribute('data-atab');
+        renderAbsensi(contentEl, app, data);
+      });
+    });
 
     renderRows('');
     searchInput.addEventListener('input', function () {
