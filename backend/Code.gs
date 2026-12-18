@@ -135,6 +135,23 @@ function seedInitialData_() {
   appendRows_(SHEET_NAMES.SETTINGS, settingsRows);
 }
 
+function normalizeCellValue_(header, val) {
+  var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    if (header === 'date' || header === 'tanggal') {
+      return Utilities.formatDate(val, tz, 'yyyy-MM-dd');
+    }
+    if (header === 'checkInTime' || header === 'checkOutTime' || header === 'jamBayar') {
+      return Utilities.formatDate(val, tz, 'HH:mm');
+    }
+    if (header === 'bulan') {
+      return Utilities.formatDate(val, tz, 'yyyy-MM');
+    }
+    return val.toISOString();
+  }
+  return val;
+}
+
 function readAll_(sheetName) {
   var sh = getSs_().getSheetByName(sheetName);
   var lastRow = sh.getLastRow();
@@ -144,7 +161,7 @@ function readAll_(sheetName) {
   return values.map(function (row, idx) {
     var obj = { _row: idx + 2 };
     headers.forEach(function (h, c) {
-      obj[h] = row[c];
+      obj[h] = normalizeCellValue_(h, row[c]);
     });
     return obj;
   });
