@@ -338,10 +338,61 @@
     });
   }
 
+  function getBrowserLocation() {
+    return new Promise(function (resolve, reject) {
+      if (!global.navigator || !global.navigator.geolocation) {
+        reject(new Error('Browser Anda tidak mendukung GPS / Geolocation.'));
+        return;
+      }
+
+      function onErrorFinal(err) {
+        var msg = 'Gagal mengambil lokasi.';
+        if (err && err.code === 1) {
+          msg = 'Izin lokasi ditolak. Aktifkan izin lokasi di browser.';
+        } else if (err && err.code === 2) {
+          msg = 'Lokasi tidak tersedia. Pastikan Location/GPS perangkat aktif.';
+        } else if (err && err.code === 3) {
+          msg = 'Permintaan lokasi habis waktu. Pastikan Location Windows/HP aktif atau isi koordinat manual.';
+        }
+        reject(new Error(msg));
+      }
+
+      global.navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 0)
+          });
+        },
+        function (err) {
+          if (err && err.code === 1) {
+            onErrorFinal(err);
+            return;
+          }
+          // Fallback akurasi jaringan/Wi-Fi jika GPS presisi tinggi timeout (sering terjadi di laptop)
+          global.navigator.geolocation.getCurrentPosition(
+            function (pos2) {
+              resolve({
+                lat: pos2.coords.latitude,
+                lng: pos2.coords.longitude,
+                accuracy: Math.round(pos2.coords.accuracy || 0)
+              });
+            },
+            onErrorFinal,
+            { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
+          );
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      );
+    });
+  }
+
   var appController = {
     escapeHtml: escapeHtml,
     showToast: showToast,
     showConfirm: showConfirm,
+    getBrowserLocation: getBrowserLocation,
     renderLogoHtml: renderLogoHtml,
     renderPinInput: renderPinInput,
     bindPinToggles: bindPinToggles,

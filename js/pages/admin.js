@@ -1180,7 +1180,7 @@
       btn.disabled = true;
       btn.textContent = 'Mengambil GPS...';
       try {
-        var loc = await requestBrowserLocation();
+        var loc = await app.getBrowserLocation();
         document.getElementById('set-lat').value = loc.lat.toFixed(6);
         document.getElementById('set-lng').value = loc.lng.toFixed(6);
         app.showToast('Koordinat saat ini diisikan. Klik Simpan Pengaturan.', 'success');

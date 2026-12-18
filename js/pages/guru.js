@@ -224,7 +224,7 @@
       var orig = btn.textContent;
       btn.textContent = 'Meminta GPS...';
       try {
-        var loc = await requestBrowserLocation();
+        var loc = await app.getBrowserLocation();
         var res = await global.ATS_API.teacherCheckInOut({
           teacherId: session.user.id,
           action: action,

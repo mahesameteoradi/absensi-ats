@@ -293,7 +293,7 @@
       var origText = btn.textContent;
       btn.textContent = 'Meminta GPS...';
       try {
-        var loc = await requestBrowserLocation();
+        var loc = await app.getBrowserLocation();
         var dist = global.ATS_API.calculateDistanceMeter(
           loc.lat,
           loc.lng,
