@@ -708,7 +708,11 @@
           status: 'Disetujui',
           reviewerId: session.user.id
         });
-        app.showToast('Pengajuan disetujui.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Izin Disetujui',
+          message: 'Pengajuan izin/sakit telah disetujui dan tercatat pada absensi siswa.'
+        });
         await refresh();
       });
     });
@@ -727,7 +731,11 @@
           status: 'Ditolak',
           reviewerId: session.user.id
         });
-        app.showToast('Pengajuan ditolak.', 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: 'Izin Ditolak',
+          message: 'Pengajuan izin/sakit telah ditandai sebagai Ditolak.'
+        });
         await refresh();
       });
     });
@@ -1611,15 +1619,28 @@
       })
       .join('');
 
+    var hamburgerSvg =
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">' +
+      '<line x1="3" y1="6" x2="21" y2="6"/>' +
+      '<line x1="3" y1="12" x2="21" y2="12"/>' +
+      '<line x1="3" y1="18" x2="21" y2="18"/>' +
+      '</svg>';
+
     container.innerHTML =
       '<div class="admin-layout">' +
+      '  <div class="mobile-menu-toggle" style="width:100%;padding:10px 16px;background:var(--color-white);border-bottom:1px solid var(--color-border);justify-content:space-between;">' +
+      '    <button type="button" id="btn-toggle-admin-menu" class="btn btn-outline btn-sm" style="gap:8px;">' +
+      hamburgerSvg +
+      '      <span>' + app.escapeHtml(activeItem.label) + '</span>' +
+      '    </button>' +
+      '  </div>' +
       '  <aside class="admin-sidebar" id="admin-sidebar" aria-label="Menu Admin">' +
       navHtml +
+      '    <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--color-border);">' +
+      '      <button type="button" id="btn-admin-logout" class="btn btn-danger btn-sm btn-block">Keluar dari Akun</button>' +
+      '    </div>' +
       '  </aside>' +
       '  <main class="admin-content">' +
-      '    <div style="margin-bottom:12px;">' +
-      '      <button type="button" id="btn-toggle-admin-menu" class="btn btn-outline btn-sm mobile-menu-toggle">Menu Admin</button>' +
-      '    </div>' +
       '    <div id="admin-content-body"><div class="card">Memuat data admin...</div></div>' +
       '  </main>' +
       '</div>';
@@ -1632,8 +1653,16 @@
       });
     }
 
+    var adminLogoutBtn = document.getElementById('btn-admin-logout');
+    if (adminLogoutBtn) {
+      adminLogoutBtn.addEventListener('click', function () {
+        app.handleLogout();
+      });
+    }
+
     container.querySelectorAll('.admin-nav-item').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (sidebar) sidebar.classList.remove('open');
         global.location.hash = btn.getAttribute('data-route');
       });
     });

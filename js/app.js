@@ -128,9 +128,6 @@
       '</span>' +
       '      </div>' +
       '    </div>' +
-      '    <div class="header-actions">' +
-      '      <button type="button" id="btn-logout" class="btn btn-header">Keluar</button>' +
-      '    </div>' +
       '  </div>' +
       '</header>'
     );

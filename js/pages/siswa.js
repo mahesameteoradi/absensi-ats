@@ -641,9 +641,18 @@
       '      <button type="submit" class="btn btn-primary btn-block">Simpan PIN Baru</button>' +
       '    </form>' +
       '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Akun</h2>' +
+      '    <p class="muted" style="margin-top:0;">Keluar dari sesi akun Anda di perangkat ini.</p>' +
+      '    <button type="button" id="btn-siswa-logout" class="btn btn-danger btn-block">Keluar dari Akun</button>' +
+      '  </section>' +
       '</div>';
 
     app.bindPinToggles(mainEl);
+
+    document.getElementById('btn-siswa-logout').addEventListener('click', function () {
+      app.handleLogout();
+    });
 
     document.getElementById('profil-pin-form').addEventListener('submit', async function (e) {
       e.preventDefault();
