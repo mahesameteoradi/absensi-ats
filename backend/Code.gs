@@ -63,8 +63,30 @@ function doPost(e) {
     getRecap: true
   };
 
+  var cacheableActions = {
+    getSettings: true,
+    getStudentDashboardData: true,
+    getTeacherDashboardData: true,
+    getAdminDashboardData: true,
+    getRecap: true
+  };
+
+  var isReadOnly = Boolean(readOnlyActions[action]);
+  var cache = CacheService.getScriptCache();
+  var cacheVer = cache.get('ats_cache_ver') || '1';
+
+  if (cacheableActions[action]) {
+    var cacheKey = 'ats:' + cacheVer + ':' + action + ':' + JSON.stringify(payload || {});
+    if (cacheKey.length <= 240) {
+      var cachedJson = cache.get(cacheKey);
+      if (cachedJson) {
+        return ContentService.createTextOutput(cachedJson).setMimeType(ContentService.MimeType.JSON);
+      }
+    }
+  }
+
   var lock = null;
-  if (!readOnlyActions[action]) {
+  if (!isReadOnly) {
     lock = LockService.getScriptLock();
     lock.waitLock(15000);
   }
@@ -72,7 +94,16 @@ function doPost(e) {
   try {
     ensureDatabase_();
     var result = dispatchAction_(action, payload);
-    return jsonOut_({ ok: true, data: result });
+    var outJson = JSON.stringify({ ok: true, data: result });
+    if (!isReadOnly) {
+      cache.put('ats_cache_ver', String(Date.now()), 21600);
+    } else if (cacheableActions[action] && outJson.length < 95000) {
+      var cKey = 'ats:' + cacheVer + ':' + action + ':' + JSON.stringify(payload || {});
+      if (cKey.length <= 240) {
+        cache.put(cKey, outJson, 45);
+      }
+    }
+    return ContentService.createTextOutput(outJson).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return jsonOut_({ ok: false, error: err && err.message ? err.message : String(err) });
   } finally {

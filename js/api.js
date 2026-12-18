@@ -1485,9 +1485,32 @@
   };
 
   // Wrapper otomatis ke Google Apps Script jika GAS_WEBAPP_URL terisi
+  // Dilengkapi cache klien (20 detik) agar pindah tab terasa instan & otomatis terhapus saat ada perubahan data
   var localApi = Object.assign({}, api);
+  var _memCache = {};
+  var CACHE_TTL_MS = 20000;
+
+  function clearRemoteCache() {
+    _memCache = {};
+  }
+
+  async function cachedRemote(key, fetcher) {
+    var entry = _memCache[key];
+    if (entry && Date.now() - entry.ts < CACHE_TTL_MS) {
+      return entry.data;
+    }
+    var data = await fetcher();
+    _memCache[key] = { ts: Date.now(), data: data };
+    return data;
+  }
+
+  api.logout = async function () {
+    clearRemoteCache();
+    return localApi.logout();
+  };
 
   api.resetDemoData = async function () {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.resetDemoData();
     await callRemote('resetDemoData', {});
     localStorage.removeItem(SESSION_KEY);
@@ -1495,6 +1518,7 @@
   };
 
   api.login = async function (idInput, pinInput) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.login(idInput, pinInput);
     var res = await callRemote('login', {
       id: idInput,
@@ -1513,6 +1537,7 @@
   };
 
   api.changePin = async function (userId, oldPin, newPin) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.changePin(userId, oldPin, newPin);
     var updated = await callRemote('changePin', {
       userId: userId,
@@ -1530,120 +1555,149 @@
 
   api.getSettings = async function () {
     if (!getBackendUrl()) return localApi.getSettings();
-    return callRemote('getSettings', {});
+    return cachedRemote('settings', function () {
+      return callRemote('getSettings', {});
+    });
   };
 
   api.getStudentDashboardData = async function (userId) {
     if (!getBackendUrl()) return localApi.getStudentDashboardData(userId);
-    return callRemote('getStudentDashboardData', { userId: userId, deviceId: getDeviceId() });
+    return cachedRemote('student:' + userId, function () {
+      return callRemote('getStudentDashboardData', { userId: userId, deviceId: getDeviceId() });
+    });
   };
 
   api.submitStudentAttendance = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.submitStudentAttendance(payload);
     return callRemote('submitStudentAttendance', Object.assign({}, payload, { deviceId: getDeviceId() }));
   };
 
   api.submitLeaveRequest = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.submitLeaveRequest(payload);
     return callRemote('submitLeaveRequest', payload);
   };
 
   api.getTeacherDashboardData = async function (teacherId) {
     if (!getBackendUrl()) return localApi.getTeacherDashboardData(teacherId);
-    return callRemote('getTeacherDashboardData', { teacherId: teacherId });
+    return cachedRemote('teacher:' + teacherId, function () {
+      return callRemote('getTeacherDashboardData', { teacherId: teacherId });
+    });
   };
 
   api.teacherCheckInOut = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.teacherCheckInOut(payload);
     return callRemote('teacherCheckInOut', payload);
   };
 
   api.openSession = async function (teacherId) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.openSession(teacherId);
     return callRemote('openSession', { teacherId: teacherId });
   };
 
   api.rotateQrToken = async function (teacherId) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.rotateQrToken(teacherId);
     return callRemote('rotateQrToken', { teacherId: teacherId });
   };
 
   api.correctStudentStatus = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.correctStudentStatus(payload);
     return callRemote('correctStudentStatus', payload);
   };
 
   api.closeSession = async function (teacherId) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.closeSession(teacherId);
     return callRemote('closeSession', { teacherId: teacherId });
   };
 
   api.getAdminDashboardData = async function () {
     if (!getBackendUrl()) return localApi.getAdminDashboardData();
-    return callRemote('getAdminDashboardData', {});
+    return cachedRemote('admin', function () {
+      return callRemote('getAdminDashboardData', {});
+    });
   };
 
   api.createUser = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.createUser(payload);
     return callRemote('createUser', payload);
   };
 
   api.importStudents = async function (rows) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.importStudents(rows);
     return callRemote('importStudents', { rows: rows });
   };
 
   api.updateUser = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.updateUser(payload);
     return callRemote('updateUser', payload);
   };
 
   api.resetUserPin = async function (userId) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.resetUserPin(userId);
     return callRemote('resetUserPin', { userId: userId });
   };
 
   api.resetUserDevice = async function (userId) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.resetUserDevice(userId);
     return callRemote('resetUserDevice', { userId: userId });
   };
 
   api.reviewLeaveRequest = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.reviewLeaveRequest(payload);
     return callRemote('reviewLeaveRequest', payload);
   };
 
   api.getRecap = async function (filters) {
     if (!getBackendUrl()) return localApi.getRecap(filters);
-    return callRemote('getRecap', filters);
+    return cachedRemote('recap:' + JSON.stringify(filters || {}), function () {
+      return callRemote('getRecap', filters);
+    });
   };
 
   api.updateSettings = async function (newSettings) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.updateSettings(newSettings);
     return callRemote('updateSettings', newSettings);
   };
 
   api.addProgram = async function (programName) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.addProgram(programName);
     return callRemote('addProgram', { programName: programName });
   };
 
   api.issueSp = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.issueSp(payload);
     return callRemote('issueSp', payload);
   };
 
   api.markSpDelivered = async function (spId) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.markSpDelivered(spId);
     return callRemote('markSpDelivered', { spId: spId });
   };
 
   api.submitSppPayment = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.submitSppPayment(payload);
     return callRemote('submitSppPayment', payload);
   };
 
   api.reviewSppPayment = async function (payload) {
+    clearRemoteCache();
     if (!getBackendUrl()) return localApi.reviewSppPayment(payload);
     return callRemote('reviewSppPayment', payload);
   };
