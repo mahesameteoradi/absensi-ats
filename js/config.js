@@ -9,6 +9,6 @@
   'use strict';
 
   global.ATS_CONFIG = {
-    GAS_WEBAPP_URL: ''
+    GAS_WEBAPP_URL: 'https://script.google.com/macros/s/AKfycbxXxEXtuPTglIG4F0tCoNCdHJNCHWINWRgPliI_MXah2kaEEydCmoSKTC-PMQJmWdYX/exec'
   };
 })(window);
