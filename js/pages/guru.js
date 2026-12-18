@@ -426,10 +426,80 @@
       '</div>';
   }
 
+  function renderProfil(mainEl, app, session) {
+    var user = session.user;
+    mainEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Profil Guru</h2>' +
+      '    <div class="grid-auto">' +
+      '      <div class="stat-box"><div class="stat-label">ID Guru</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.id) + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Nama</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.name) + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Program / Bagian</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.kelas || '-') + '</div></div>' +
+      '    </div>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Ganti PIN / Kata Sandi</h2>' +
+      '    <div id="guru-pin-msg" style="display:none;"></div>' +
+      '    <form id="guru-pin-form">' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="g-old-pin">PIN Lama</label>' +
+      app.renderPinInput('g-old-pin', 'Masukkan PIN saat ini') +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="g-new-pin">PIN Baru (6 angka)</label>' +
+      app.renderPinInput('g-new-pin', 'Minimal 6 angka berbeda') +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="g-conf-pin">Ulangi PIN Baru</label>' +
+      app.renderPinInput('g-conf-pin', 'Ketik ulang PIN baru') +
+      '      </div>' +
+      '      <button type="submit" class="btn btn-primary btn-block">Simpan PIN Baru</button>' +
+      '    </form>' +
+      '  </section>' +
+      '</div>';
+
+    app.bindPinToggles(mainEl);
+
+    document.getElementById('guru-pin-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var msgEl = document.getElementById('guru-pin-msg');
+      msgEl.style.display = 'none';
+      var oldPin = document.getElementById('g-old-pin').value.trim();
+      var newPin = document.getElementById('g-new-pin').value.trim();
+      var confPin = document.getElementById('g-conf-pin').value.trim();
+
+      if (newPin !== confPin) {
+        await app.showResultModal({
+          type: 'error',
+          title: 'PIN Tidak Cocok',
+          message: 'Konfirmasi PIN baru tidak cocok.'
+        });
+        return;
+      }
+
+      try {
+        await global.ATS_API.changePin(user.id, oldPin, newPin);
+        e.target.reset();
+        await app.showResultModal({
+          type: 'success',
+          title: 'PIN Diperbarui',
+          message: 'PIN / kata sandi Guru berhasil diubah.'
+        });
+      } catch (err) {
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Mengganti PIN',
+          message: err.message || 'Gagal mengganti PIN.'
+        });
+      }
+    });
+  }
+
   async function render(container, app, session, subRoute) {
     clearQrTimer();
     var currentTab = subRoute || 'beranda';
-    if (['beranda', 'qr', 'riwayat'].indexOf(currentTab) === -1) {
+    if (['beranda', 'qr', 'riwayat', 'profil'].indexOf(currentTab) === -1) {
       currentTab = 'beranda';
     }
 
@@ -439,7 +509,9 @@
       qr:
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M18 18h3v3h-3z"/><path d="M14 20h1"/></svg>',
       riwayat:
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+      profil:
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
     };
 
     container.innerHTML =
@@ -448,6 +520,7 @@
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'beranda' ? 'active' : '') + '" data-route="#/guru"><span class="bottom-nav-icon">' + navIcons.beranda + '</span><span>Sesi</span></button>' +
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'qr' ? 'active' : '') + '" data-route="#/guru/qr"><span class="bottom-nav-icon">' + navIcons.qr + '</span><span>Layar QR</span></button>' +
       '  <button type="button" class="bottom-nav-item ' + (currentTab === 'riwayat' ? 'active' : '') + '" data-route="#/guru/riwayat"><span class="bottom-nav-icon">' + navIcons.riwayat + '</span><span>Riwayat</span></button>' +
+      '  <button type="button" class="bottom-nav-item ' + (currentTab === 'profil' ? 'active' : '') + '" data-route="#/guru/profil"><span class="bottom-nav-icon">' + navIcons.profil + '</span><span>Profil</span></button>' +
       '</nav>';
 
     container.querySelectorAll('.bottom-nav-item').forEach(function (btn) {
@@ -467,6 +540,8 @@
         await renderQrScreen(mainEl, app, session, data);
       } else if (currentTab === 'riwayat') {
         renderRiwayat(mainEl, app, data);
+      } else if (currentTab === 'profil') {
+        renderProfil(mainEl, app, session);
       }
     }
 

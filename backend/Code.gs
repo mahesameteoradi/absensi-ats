@@ -687,7 +687,7 @@ function saveProofToDrive_(dataUrl, fileName, prefix) {
     var folder = getOrCreateProofFolder_();
     var file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w800';
+    return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1200';
   } catch (e) {
     return raw;
   }
@@ -1127,11 +1127,11 @@ function handleCreateUser_(p) {
   }
 
   var row = [
-    id, name, role, role === 'admin', pin, pin, role === 'siswa', true, '',
-    kelas || (role === 'siswa' ? 'XII Perhotelan A' : 'Pengampu')
+    id, name, role, role === 'admin', pin, pin, role !== 'admin', true, '',
+    kelas || (role === 'siswa' ? 'Tokyo Class' : 'Pengampu')
   ];
   appendRows_(SHEET_NAMES.USERS, [row]);
-  return sanitizeUser_({ id: id, name: name, role: role, canAdmin: role === 'admin', mustChangePin: role === 'siswa', active: true, boundDeviceId: '', kelas: row[9] });
+  return sanitizeUser_({ id: id, name: name, role: role, canAdmin: role === 'admin', mustChangePin: role !== 'admin', active: true, boundDeviceId: '', kelas: row[9] });
 }
 
 function handleUpdateUser_(p) {
@@ -1164,7 +1164,7 @@ function handleResetUserPin_(p) {
   var defaultPin = String(user.role) === 'siswa' ? '123456' : '654321';
   user.pin = defaultPin;
   user.initialPin = defaultPin;
-  user.mustChangePin = String(user.role) === 'siswa';
+  user.mustChangePin = String(user.role) !== 'admin';
   updateRow_(SHEET_NAMES.USERS, user._row, user);
   return defaultPin;
 }

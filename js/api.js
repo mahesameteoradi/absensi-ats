@@ -1181,7 +1181,7 @@
         canAdmin: role === 'admin',
         pin: pin,
         initialPin: pin,
-        mustChangePin: role === 'siswa',
+        mustChangePin: role !== 'admin',
         active: true,
         boundDeviceId: null,
         kelas: kelas || (role === 'siswa' ? 'XII Perhotelan A' : 'Pengampu')
@@ -1267,7 +1267,7 @@
       var defaultPin = user.role === 'siswa' ? '123456' : '654321';
       user.pin = defaultPin;
       user.initialPin = defaultPin;
-      user.mustChangePin = user.role === 'siswa';
+      user.mustChangePin = user.role !== 'admin';
       saveDb(db);
       return defaultPin;
     },

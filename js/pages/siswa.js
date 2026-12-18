@@ -61,7 +61,7 @@
       reader.onload = function (ev) {
         var img = new Image();
         img.onload = function () {
-          var maxW = 300;
+          var maxW = 1000;
           var scale = img.width > maxW ? maxW / img.width : 1;
           var canvas = document.createElement('canvas');
           canvas.width = Math.round(img.width * scale);
@@ -70,7 +70,7 @@
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           resolve({
             name: file.name,
-            dataUrl: canvas.toDataURL('image/jpeg', 0.55)
+            dataUrl: canvas.toDataURL('image/jpeg', 0.82)
           });
         };
         img.onerror = function () {
