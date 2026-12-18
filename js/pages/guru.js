@@ -399,10 +399,12 @@
     var rows = data.sessionHistory
       .map(function (ses) {
         var sum = ses.summary;
+        var sesBadgeClass = ses.status === 'open' ? 'badge-hadir' : ses.status === 'closed' ? 'badge-alpa' : 'badge-terlambat';
+        var sesLabel = ses.status === 'open' ? 'Dibuka' : ses.status === 'closed' ? 'Ditutup' : 'Belum Dibuka';
         return (
           '<tr>' +
           '  <td><strong>' + app.escapeHtml(ses.date) + '</strong></td>' +
-          '  <td><span class="badge ' + (ses.status === 'open' ? 'badge-hadir' : 'badge-izin') + '">' + app.escapeHtml(ses.status === 'open' ? 'Dibuka' : 'Ditutup') + '</span></td>' +
+          '  <td><span class="badge ' + sesBadgeClass + '">' + app.escapeHtml(sesLabel) + '</span></td>' +
           '  <td>' + sum.Hadir + '</td>' +
           '  <td>' + sum.Terlambat + '</td>' +
           '  <td>' + (sum.Izin + sum.Sakit) + '</td>' +
