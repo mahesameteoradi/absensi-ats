@@ -430,10 +430,10 @@
               });
             },
             onErrorFinal,
-            { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
           );
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+        { enableHighAccuracy: true, timeout: 4000, maximumAge: 60000 }
       );
     });
   }

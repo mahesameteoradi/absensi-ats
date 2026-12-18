@@ -231,10 +231,18 @@
           lat: loc.lat,
           lng: loc.lng
         });
-        app.showToast(res.message, 'success');
+        await app.showResultModal({
+          type: 'success',
+          title: action === 'masuk' ? 'Absen Masuk Guru Berhasil' : 'Absen Pulang Guru Berhasil',
+          message: res.message
+        });
         await refresh();
       } catch (err) {
-        app.showToast(err.message || 'Gagal mencatat absen guru.', 'error');
+        await app.showResultModal({
+          type: 'error',
+          title: 'Gagal Absen Guru',
+          message: err.message || 'Gagal mencatat absen guru.'
+        });
       } finally {
         btn.disabled = false;
         btn.textContent = orig;
