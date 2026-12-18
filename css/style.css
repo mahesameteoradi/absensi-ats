@@ -1,34 +1,35 @@
 /* ==========================================================================
    Sistem Absensi Akatsuki Tourism School (ATS) - Stylesheet
-   Palette: Primary #0B6665 | Dark #0B3B42 | Soft BG #EAF3F3 | White #FFFFFF
+   Tema Logo ATS: Crimson Red #991B1B | Dark Maroon #3B0D11 | Gold #D4A017 | Clean White
    Responsif untuk semua ukuran layar (HP kecil, HP 390px, tablet, laptop, desktop)
    ========================================================================== */
 
 :root {
-  --color-primary: #0B6665;
-  --color-primary-hover: #095251;
-  --color-primary-soft: rgba(11, 102, 101, 0.10);
-  --color-dark: #0B3B42;
-  --color-soft: #EAF3F3;
+  --color-primary: #991B1B;
+  --color-primary-hover: #7F1D1D;
+  --color-primary-soft: rgba(153, 27, 27, 0.10);
+  --color-dark: #3B0D11;
+  --color-gold: #D4A017;
+  --color-soft: #FAF5F5;
   --color-white: #FFFFFF;
-  --color-text: #132A2E;
-  --color-text-muted: #4A6569;
-  --color-border: #C7DCDC;
+  --color-text: #1F1717;
+  --color-text-muted: #645355;
+  --color-border: #E5D6D6;
   --color-success: #157347;
   --color-success-bg: #E6F4EA;
   --color-warning: #996500;
   --color-warning-bg: #FFF4DB;
   --color-danger: #B42318;
   --color-danger-bg: #FDECEC;
-  --color-info: #0B6665;
-  --color-info-bg: #E0F2F1;
+  --color-info: #991B1B;
+  --color-info-bg: #FDF2F2;
 
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 18px;
-  --shadow-sm: 0 2px 6px rgba(11, 59, 66, 0.06);
-  --shadow-md: 0 8px 24px rgba(11, 59, 66, 0.10);
-  --shadow-lg: 0 14px 34px rgba(11, 59, 66, 0.14);
+  --shadow-sm: 0 2px 6px rgba(59, 13, 17, 0.06);
+  --shadow-md: 0 8px 24px rgba(59, 13, 17, 0.10);
+  --shadow-lg: 0 14px 34px rgba(59, 13, 17, 0.14);
   --transition-fast: 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   --min-touch: 44px;
 }
@@ -49,7 +50,7 @@ body {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  background-color: #F6F9F9;
+  background-color: #F8F7F7;
   color: var(--color-text);
   line-height: 1.5;
   overflow-x: hidden;
@@ -97,7 +98,8 @@ textarea {
 
 /* Top Header */
 .top-header {
-  background: linear-gradient(135deg, var(--color-dark) 0%, #0E4A52 100%);
+  background: linear-gradient(135deg, var(--color-dark) 0%, #63131A 100%);
+  border-bottom: 2px solid var(--color-gold);
   color: var(--color-white);
   padding: 10px clamp(12px, 3vw, 24px);
   position: sticky;
@@ -167,7 +169,7 @@ textarea {
 
 .brand-subtitle {
   font-size: 0.76rem;
-  color: #B8D8D8;
+  color: #F3D5A5;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -233,14 +235,14 @@ textarea {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #0D7776 0%, var(--color-primary) 100%);
+  background: linear-gradient(180deg, #B91C1C 0%, var(--color-primary) 100%);
   color: var(--color-white);
-  box-shadow: 0 2px 8px rgba(11, 102, 101, 0.22);
+  box-shadow: 0 2px 8px rgba(153, 27, 27, 0.24);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: linear-gradient(180deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
-  box-shadow: 0 4px 12px rgba(11, 102, 101, 0.28);
+  box-shadow: 0 4px 12px rgba(153, 27, 27, 0.30);
 }
 
 .btn-dark {
@@ -249,7 +251,7 @@ textarea {
 }
 
 .btn-dark:hover:not(:disabled) {
-  background-color: #082D33;
+  background-color: #27070A;
 }
 
 .btn-outline {
@@ -520,7 +522,7 @@ textarea {
 }
 
 .table tbody tr:hover {
-  background-color: #F6FAFA;
+  background-color: #FCF7F7;
 }
 
 .table tbody tr:last-child td {
@@ -642,10 +644,10 @@ textarea {
   left: 50%;
   transform: translateX(-50%);
   width: min(calc(100% - 24px), 560px);
-  background-color: rgba(255, 255, 255, 0.92);
+  background-color: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(199, 220, 220, 0.9);
+  border: 1px solid rgba(229, 214, 214, 0.95);
   border-radius: 20px;
   display: flex;
   justify-content: space-around;
@@ -653,7 +655,7 @@ textarea {
   gap: 6px;
   z-index: 35;
   padding: 6px;
-  box-shadow: 0 10px 28px rgba(11, 59, 66, 0.14);
+  box-shadow: 0 10px 28px rgba(59, 13, 17, 0.14);
 }
 
 .bottom-nav-item {
@@ -699,8 +701,8 @@ textarea {
 
 .bottom-nav-item.active {
   color: var(--color-white);
-  background: linear-gradient(135deg, #0D7776 0%, var(--color-primary) 100%);
-  box-shadow: 0 4px 12px rgba(11, 102, 101, 0.28);
+  background: linear-gradient(135deg, #B91C1C 0%, var(--color-primary) 100%);
+  box-shadow: 0 4px 12px rgba(153, 27, 27, 0.28);
 }
 
 .bottom-nav-item.active .bottom-nav-icon {
@@ -755,9 +757,9 @@ textarea {
 }
 
 .admin-nav-item.active {
-  background-color: var(--color-primary);
+  background: linear-gradient(135deg, #B91C1C 0%, var(--color-primary) 100%);
   color: var(--color-white);
-  box-shadow: 0 2px 8px rgba(11, 102, 101, 0.2);
+  box-shadow: 0 2px 8px rgba(153, 27, 27, 0.22);
 }
 
 .admin-content {
