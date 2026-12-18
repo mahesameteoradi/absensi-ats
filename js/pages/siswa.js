@@ -309,7 +309,11 @@
           lng: loc.lng
         });
         scannedQrPayload = '';
-        app.showToast(res.message, 'success');
+        await app.showResultModal({
+          type: res.outOfRange ? 'error' : 'success',
+          title: res.outOfRange ? 'Tercatat Alpa (Di Luar Jangkauan)' : 'Absensi Berhasil',
+          message: res.message
+        });
         await refresh();
       } catch (err) {
         showFeedback(err.message || 'Gagal mencatat absensi.', true);

@@ -462,6 +462,7 @@
 
       // Validasi QR & Lokasi untuk absensi non-demo
       var distanceMeter = 18;
+      var outOfRange = false;
       if (!demo) {
         if (!payload.qrPayload) {
           throw new Error('Silakan pindai QR terlebih dahulu (atau gunakan Simulasi pindai QR).');
@@ -490,13 +491,7 @@
         );
 
         if (distanceMeter > settings.radiusMeter) {
-          throw new Error(
-            'Anda berada di luar radius sekolah (' +
-              distanceMeter +
-              ' m > ' +
-              settings.radiusMeter +
-              ' m).'
-          );
+          outOfRange = true;
         }
       }
 
@@ -511,12 +506,16 @@
 
         var status = 'Hadir';
         var recordedTime = timeStr;
+        var noteText = demo ? 'Dicatat via Mode Demo (' + demo + ')' : '';
         if (demo === 'terlambat') {
           status = 'Terlambat';
           recordedTime = '08:25';
         } else if (demo === 'berhasil') {
           status = 'Hadir';
           recordedTime = '07:55';
+        } else if (outOfRange) {
+          status = 'Alpa';
+          noteText = 'Di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m)';
         } else if (timeStr > settings.batasTerlambat) {
           status = 'Terlambat';
         }
@@ -530,7 +529,7 @@
           checkInTime: recordedTime,
           checkOutTime: existingIdx !== -1 ? db.attendance[existingIdx].checkOutTime : null,
           distanceMeter: distanceMeter,
-          note: demo ? 'Dicatat via Mode Demo (' + demo + ')' : ''
+          note: noteText
         };
 
         if (existingIdx !== -1) {
@@ -540,9 +539,12 @@
         }
         saveDb(db);
         return {
-          message: 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
+          message: outOfRange
+            ? 'Jam masuk tercatat pukul ' + recordedTime + ', namun status otomatis Alpa karena di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m).'
+            : 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
           record: record,
-          distanceMeter: distanceMeter
+          distanceMeter: distanceMeter,
+          outOfRange: outOfRange
         };
       }
 

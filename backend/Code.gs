@@ -503,6 +503,7 @@ function handleSubmitStudentAttendance_(p) {
   }
 
   var distanceMeter = 18;
+  var outOfRange = false;
   if (!demo) {
     if (!p.qrPayload) throw new Error('Silakan pindai QR terlebih dahulu (atau gunakan Simulasi pindai QR).');
     if (p.qrPayload !== 'SIMULASI_QR_VALID') {
@@ -513,7 +514,7 @@ function handleSubmitStudentAttendance_(p) {
     if (typeof p.lat !== 'number' || typeof p.lng !== 'number') throw new Error('Lokasi GPS tidak tersedia.');
     distanceMeter = calcDistanceMeter_(p.lat, p.lng, settings.schoolLat, settings.schoolLng);
     if (distanceMeter > settings.radiusMeter) {
-      throw new Error('Anda berada di luar radius sekolah (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m).');
+      outOfRange = true;
     }
   }
 
@@ -528,12 +529,16 @@ function handleSubmitStudentAttendance_(p) {
     }
     var status = 'Hadir';
     var recTime = timeStr;
+    var noteText = demo ? 'Dicatat via Mode Demo (' + demo + ')' : '';
     if (demo === 'terlambat') {
       status = 'Terlambat';
       recTime = '08:25';
     } else if (demo === 'berhasil') {
       status = 'Hadir';
       recTime = '07:55';
+    } else if (outOfRange) {
+      status = 'Alpa';
+      noteText = 'Di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m)';
     } else if (timeStr > settings.batasTerlambat) {
       status = 'Terlambat';
     }
@@ -547,7 +552,7 @@ function handleSubmitStudentAttendance_(p) {
       checkInTime: recTime,
       checkOutTime: existing ? existing.checkOutTime : '',
       distanceMeter: distanceMeter,
-      note: demo ? 'Dicatat via Mode Demo (' + demo + ')' : ''
+      note: noteText
     };
     if (existing) {
       updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, recObj);
@@ -558,9 +563,12 @@ function handleSubmitStudentAttendance_(p) {
       ]]);
     }
     return {
-      message: 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
+      message: outOfRange
+        ? 'Jam masuk tercatat pukul ' + recTime + ', namun status otomatis Alpa karena di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m).'
+        : 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
       record: recObj,
-      distanceMeter: distanceMeter
+      distanceMeter: distanceMeter,
+      outOfRange: outOfRange
     };
   }
 
