@@ -70,15 +70,46 @@
       '  </section>' +
       '  <section class="grid-cards">' +
       '    <div class="card card-interactive">' +
-      '      <h3 class="card-title">Persetujuan Izin</h3>' +
-      '      <p class="muted">Ada <strong>' + data.pendingLeavesCount + '</strong> pengajuan izin menunggu ditinjau.</p>' +
-      '      <button type="button" class="btn btn-primary btn-sm" data-goto="#/admin/izin">Tinjau Izin</button>' +
+      '      <h3 class="card-title">Surat Peringatan (SP)</h3>' +
+      '      <p class="muted">Ada <strong>' + (data.needSpList ? data.needSpList.length : 0) + '</strong> siswa masuk daftar Perlu SP.</p>' +
+      '      <button type="button" class="btn btn-primary btn-sm" data-goto="#/admin/sp">Kelola SP</button>' +
       '    </div>' +
       '    <div class="card card-interactive">' +
-      '      <h3 class="card-title">Rekap &amp; Ekspor CSV</h3>' +
-      '      <p class="muted">Lihat rekap per rentang tanggal atau per siswa, lalu unduh CSV.</p>' +
+      '      <h3 class="card-title">Persetujuan Izin</h3>' +
+      '      <p class="muted">Ada <strong>' + data.pendingLeavesCount + '</strong> pengajuan izin menunggu ditinjau.</p>' +
+      '      <button type="button" class="btn btn-outline btn-sm" data-goto="#/admin/izin">Tinjau Izin</button>' +
+      '    </div>' +
+      '    <div class="card card-interactive">' +
+      '      <h3 class="card-title">Rekap Bulanan &amp; CSV</h3>' +
+      '      <p class="muted">Lihat rekap bulanan per siswa atau saring batas kuota, lalu unduh CSV.</p>' +
       '      <button type="button" class="btn btn-outline btn-sm" data-goto="#/admin/rekap">Buka Rekap</button>' +
       '    </div>' +
+      '  </section>' +
+      // A9: Daftar siswa mencapai atau melebihi batas Alpa/Izin bulan ini
+      '  <section class="card">' +
+      '    <h2 class="card-title">Siswa Mencapai / Melebihi Batas Bulan Ini (' + app.escapeHtml(data.currentMonth) + ')</h2>' +
+      (data.limitAlerts && data.limitAlerts.length
+        ? '<div class="table-wrap"><table class="table"><thead><tr><th>ID</th><th>Nama</th><th>Alpa</th><th>Izin</th><th>Keterangan</th></tr></thead><tbody>' +
+          data.limitAlerts
+            .map(function (item) {
+              var badges = [];
+              if (item.alpaState === 'exceeded') badges.push('<span class="badge badge-alpa">Melebihi batas Alpa</span>');
+              else if (item.alpaState === 'warning') badges.push('<span class="badge badge-terlambat">Mencapai batas Alpa</span>');
+              if (item.izinState === 'exceeded') badges.push('<span class="badge badge-alpa">Melebihi batas Izin</span>');
+              else if (item.izinState === 'warning') badges.push('<span class="badge badge-terlambat">Mencapai batas Izin</span>');
+              return (
+                '<tr>' +
+                '  <td><code>' + app.escapeHtml(item.id) + '</code></td>' +
+                '  <td><strong>' + app.escapeHtml(item.name) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(item.kelas) + '</span></td>' +
+                '  <td>' + item.alpaCount + ' / ' + item.batasAlpa + '</td>' +
+                '  <td>' + item.izinCount + ' / ' + item.batasIzin + '</td>' +
+                '  <td><div style="display:flex;gap:6px;flex-wrap:wrap;">' + badges.join('') + '</div></td>' +
+                '</tr>'
+              );
+            })
+            .join('') +
+          '</tbody></table></div>'
+        : '<p class="muted" style="margin:0;">Belum ada siswa yang mencapai atau melewati batas Alpa/Izin bulan ini.</p>') +
       '  </section>' +
       '</div>';
 
@@ -118,8 +149,8 @@
       '        </select>' +
       '      </div>' +
       '      <div class="form-group">' +
-      '        <label class="form-label" for="u-kelas">Kelas / Bagian</label>' +
-      '        <input id="u-kelas" class="form-control" type="text" value="' + (isEdit ? app.escapeHtml(existingUser.kelas) : '') + '" placeholder="XII Perhotelan A" />' +
+      '        <label class="form-label" for="u-kelas">Program / Kelas</label>' +
+      '        <input id="u-kelas" class="form-control" type="text" value="' + (isEdit ? app.escapeHtml(existingUser.kelas) : 'Tokyo Class') + '" placeholder="Tokyo Class" />' +
       '      </div>' +
       '    </div>' +
       (!isEdit
@@ -658,13 +689,9 @@
     });
   }
 
-  // A6: Rekap Rentang Tanggal & Per Orang + Unduh CSV
+  // A6: Rekap Bulanan (pilih bulan & tahun), per orang, saring batas, unduh CSV (tanpa persentase)
   async function renderRekap(contentEl, app, data) {
-    var today = new Date();
-    var monthAgo = new Date(today);
-    monthAgo.setDate(today.getDate() - 30);
-    var defaultStart = global.ATS_DATA.formatDateISO(monthAgo);
-    var defaultEnd = data.todayDate;
+    var defaultMonth = data.currentMonth || data.todayDate.slice(0, 7);
 
     var studentOptions = data.users
       .filter(function (u) {
@@ -678,17 +705,13 @@
     contentEl.innerHTML =
       '<div class="card">' +
       '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
-      '    <h2 class="card-title" style="margin:0;">Rekap Kehadiran Siswa</h2>' +
+      '    <h2 class="card-title" style="margin:0;">Rekap Kehadiran Bulanan</h2>' +
       '    <button type="button" id="btn-download-csv" class="btn btn-primary btn-sm">Unduh CSV</button>' +
       '  </div>' +
       '  <div class="grid-auto" style="margin-bottom:14px;">' +
       '    <div class="form-group" style="margin:0;">' +
-      '      <label class="form-label" for="recap-start">Dari Tanggal</label>' +
-      '      <input id="recap-start" class="form-control" type="date" value="' + defaultStart + '" />' +
-      '    </div>' +
-      '    <div class="form-group" style="margin:0;">' +
-      '      <label class="form-label" for="recap-end">Sampai Tanggal</label>' +
-      '      <input id="recap-end" class="form-control" type="date" value="' + defaultEnd + '" />' +
+      '      <label class="form-label" for="recap-month">Bulan &amp; Tahun</label>' +
+      '      <input id="recap-month" class="form-control" type="month" value="' + defaultMonth + '" />' +
       '    </div>' +
       '    <div class="form-group" style="margin:0;">' +
       '      <label class="form-label" for="recap-user">Siswa</label>' +
@@ -697,10 +720,17 @@
       studentOptions +
       '      </select>' +
       '    </div>' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="recap-limit-filter">Saring Batas Kuota</label>' +
+      '      <select id="recap-limit-filter" class="form-control">' +
+      '        <option value="ALL">Semua Siswa</option>' +
+      '        <option value="LIMIT_ONLY">Mencapai / Melebihi Batas</option>' +
+      '      </select>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="table-wrap">' +
       '    <table class="table">' +
-      '      <thead><tr><th>ID</th><th>Nama</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Persentase</th></tr></thead>' +
+      '      <thead><tr><th>ID</th><th>Nama</th><th>Program</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Status Batas</th></tr></thead>' +
       '      <tbody id="recap-tbody"></tbody>' +
       '    </table>' +
       '  </div>' +
@@ -709,39 +739,48 @@
     var currentRecapRows = [];
 
     async function loadRecap() {
+      var monthVal = document.getElementById('recap-month').value || defaultMonth;
       var res = await global.ATS_API.getRecap({
-        startDate: document.getElementById('recap-start').value,
-        endDate: document.getElementById('recap-end').value,
-        userId: document.getElementById('recap-user').value
+        month: monthVal,
+        userId: document.getElementById('recap-user').value,
+        limitFilter: document.getElementById('recap-limit-filter').value
       });
       currentRecapRows = res.rows;
       var tbody = document.getElementById('recap-tbody');
       tbody.innerHTML = res.rows.length
         ? res.rows
             .map(function (r) {
+              var limitBadges = [];
+              if (r.alpaState === 'exceeded') limitBadges.push('<span class="badge badge-alpa">Melebihi Alpa</span>');
+              else if (r.alpaState === 'warning') limitBadges.push('<span class="badge badge-terlambat">Batas Alpa</span>');
+              if (r.izinState === 'exceeded') limitBadges.push('<span class="badge badge-alpa">Melebihi Izin</span>');
+              else if (r.izinState === 'warning') limitBadges.push('<span class="badge badge-terlambat">Batas Izin</span>');
+
               return (
                 '<tr>' +
                 '  <td><code>' + app.escapeHtml(r.id) + '</code></td>' +
                 '  <td><strong>' + app.escapeHtml(r.name) + '</strong></td>' +
+                '  <td>' + app.escapeHtml(r.kelas || '-') + '</td>' +
                 '  <td>' + r.Hadir + '</td>' +
                 '  <td>' + r.Terlambat + '</td>' +
                 '  <td>' + r.Izin + '</td>' +
                 '  <td>' + r.Sakit + '</td>' +
                 '  <td>' + r.Alpa + '</td>' +
-                '  <td><strong>' + r.percentage + '%</strong></td>' +
+                '  <td>' + (limitBadges.length ? limitBadges.join(' ') : '<span class="badge badge-hadir">Aman</span>') + '</td>' +
                 '</tr>'
               );
             })
             .join('')
-        : '<tr><td colspan="8" class="muted">Tidak ada data pada rentang tanggal ini.</td></tr>';
+        : '<tr><td colspan="9" class="muted">Tidak ada data yang cocok pada bulan ini.</td></tr>';
     }
 
-    ['recap-start', 'recap-end', 'recap-user'].forEach(function (id) {
+    ['recap-month', 'recap-user', 'recap-limit-filter'].forEach(function (id) {
       document.getElementById(id).addEventListener('change', loadRecap);
     });
 
     document.getElementById('btn-download-csv').addEventListener('click', function () {
-      var header = ['ID', 'Nama', 'Kelas', 'Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa', 'Persentase (%)'];
+      var monthVal = document.getElementById('recap-month').value || defaultMonth;
+      var header = ['ID', 'Nama', 'Program', 'Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa'];
       var lines = [header.join(',')];
       currentRecapRows.forEach(function (r) {
         var row = [
@@ -752,8 +791,7 @@
           r.Terlambat,
           r.Izin,
           r.Sakit,
-          r.Alpa,
-          r.percentage
+          r.Alpa
         ];
         lines.push(row.join(','));
       });
@@ -762,25 +800,185 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'rekap-absensi-ats-' + defaultEnd + '.csv';
+      a.download = 'rekap-bulanan-ats-' + monthVal + '.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      app.showToast('File CSV berhasil diunduh.', 'success');
+      app.showToast('File CSV bulanan berhasil diunduh.', 'success');
     });
 
     await loadRecap();
   }
 
-  // A7: Pengaturan Lokasi, Radius, Jam, Backend GAS, & Reset Demo
-  function renderPengaturan(contentEl, app, data, refresh) {
-    var s = data.settings;
-    var currentGasUrl = global.ATS_API.getBackendUrl();
+  // A11: Surat Peringatan (SP) - Daftar Perlu SP, Terbitkan SP, Riwayat SP, Tandai Diserahkan
+  function openIssueSpModal(app, adminId, studentItem, onIssued) {
+    var backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true">' +
+      '  <h3 class="card-title" style="margin-top:0;">Terbitkan Surat Peringatan (SP)</h3>' +
+      '  <p class="muted" style="margin-top:0;">Siswa: <strong>' + app.escapeHtml(studentItem.name) + '</strong> (' + app.escapeHtml(studentItem.id) + ') · Bulan: <strong>' + app.escapeHtml(studentItem.bulan) + '</strong></p>' +
+      '  <div id="sp-modal-err" class="alert alert-error" style="display:none;"></div>' +
+      '  <form id="sp-issue-form">' +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="sp-alasan">Alasan (Terisi Otomatis)</label>' +
+      '      <textarea id="sp-alasan" class="form-control" rows="2" required>' + app.escapeHtml(studentItem.autoReason) + '</textarea>' +
+      '    </div>' +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="sp-catatan">Catatan Admin (Opsional)</label>' +
+      '      <textarea id="sp-catatan" class="form-control" rows="3" placeholder="Contoh: Harap menghadap pembimbing akademik bersama orang tua/wali."></textarea>' +
+      '    </div>' +
+      '    <div style="display:flex;gap:8px;justify-content:flex-end;">' +
+      '      <button type="button" id="btn-cancel-sp" class="btn btn-outline">Batal</button>' +
+      '      <button type="submit" class="btn btn-danger">Terbitkan SP</button>' +
+      '    </div>' +
+      '  </form>' +
+      '</div>';
+
+    document.body.appendChild(backdrop);
+
+    function closeModal() {
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    }
+    document.getElementById('btn-cancel-sp').addEventListener('click', closeModal);
+    backdrop.addEventListener('click', function (e) {
+      if (e.target === backdrop) closeModal();
+    });
+
+    document.getElementById('sp-issue-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('sp-modal-err');
+      errEl.style.display = 'none';
+      try {
+        await global.ATS_API.issueSp({
+          adminId: adminId,
+          userId: studentItem.id,
+          bulan: studentItem.bulan,
+          alasan: document.getElementById('sp-alasan').value,
+          catatanAdmin: document.getElementById('sp-catatan').value
+        });
+        closeModal();
+        app.showToast('Surat Peringatan (SP) berhasil diterbitkan.', 'success');
+        await onIssued();
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal menerbitkan SP.';
+        errEl.style.display = 'block';
+      }
+    });
+  }
+
+  function renderSp(contentEl, app, session, data, refresh) {
+    var needRows = (data.needSpList || [])
+      .map(function (st) {
+        return (
+          '<tr>' +
+          '  <td><code>' + app.escapeHtml(st.id) + '</code></td>' +
+          '  <td><strong>' + app.escapeHtml(st.name) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(st.kelas) + '</span></td>' +
+          '  <td>' + app.escapeHtml(st.autoReason) + '</td>' +
+          '  <td><button type="button" class="btn btn-danger btn-sm btn-issue-sp" data-id="' + app.escapeHtml(st.id) + '">Terbitkan SP</button></td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
+    var historyRows = (data.spList || [])
+      .map(function (sp) {
+        var delivered = sp.statusPenyerahan === 'Sudah Diserahkan';
+        return (
+          '<tr>' +
+          '  <td><strong>' + app.escapeHtml(sp.nomor) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(sp.tanggal) + '</span></td>' +
+          '  <td><strong>' + app.escapeHtml(sp.userName) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(sp.userId) + '</span></td>' +
+          '  <td>' + app.escapeHtml(sp.alasan) + (sp.catatanAdmin ? '<br /><span class="muted" style="font-size:0.82rem;">Catatan: ' + app.escapeHtml(sp.catatanAdmin) + '</span>' : '') + '</td>' +
+          '  <td><span class="badge ' + (delivered ? 'badge-hadir' : 'badge-terlambat') + '">' + app.escapeHtml(sp.statusPenyerahan) + '</span></td>' +
+          '  <td>' +
+          (!delivered
+            ? '<button type="button" class="btn btn-primary btn-sm btn-mark-sp" data-spid="' + app.escapeHtml(sp.id) + '">Tandai Diserahkan</button>'
+            : '<span class="muted" style="font-size:0.82rem;">Selesai</span>') +
+          '  </td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
     contentEl.innerHTML =
       '<div class="stack-md">' +
       '  <section class="card">' +
-      '    <h2 class="card-title">Pengaturan Lokasi &amp; Jam Absensi</h2>' +
+      '    <h2 class="card-title">Daftar &ldquo;Perlu SP&rdquo; (Melebihi Batas Bulan ' + app.escapeHtml(data.currentMonth) + ')</h2>' +
+      '    <div class="table-wrap">' +
+      '      <table class="table">' +
+      '        <thead><tr><th>ID</th><th>Siswa</th><th>Alasan Pelanggaran</th><th>Aksi</th></tr></thead>' +
+      '        <tbody>' + (needRows || '<tr><td colspan="4" class="muted">Tidak ada siswa yang perlu diterbitkan SP saat ini.</td></tr>') + '</tbody>' +
+      '      </table>' +
+      '    </div>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Riwayat Surat Peringatan (SP)</h2>' +
+      '    <div class="table-wrap">' +
+      '      <table class="table">' +
+      '        <thead><tr><th>Nomor / Tgl</th><th>Siswa</th><th>Alasan &amp; Catatan</th><th>Status</th><th>Aksi</th></tr></thead>' +
+      '        <tbody>' + (historyRows || '<tr><td colspan="5" class="muted">Belum ada SP yang diterbitkan.</td></tr>') + '</tbody>' +
+      '      </table>' +
+      '    </div>' +
+      '  </section>' +
+      '</div>';
+
+    contentEl.querySelectorAll('.btn-issue-sp').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var uid = btn.getAttribute('data-id');
+        var item = (data.needSpList || []).find(function (x) {
+          return x.id === uid;
+        });
+        if (item) {
+          openIssueSpModal(app, session.user.id, item, refresh);
+        }
+      });
+    });
+
+    contentEl.querySelectorAll('.btn-mark-sp').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var spId = btn.getAttribute('data-spid');
+        var ok = await app.showConfirm({
+          title: 'Tandai SP Sudah Diserahkan?',
+          message: 'Status Surat Peringatan ini akan diubah menjadi Sudah Diserahkan.',
+          confirmText: 'Ya, Tandai Diserahkan'
+        });
+        if (!ok) return;
+        await global.ATS_API.markSpDelivered(spId);
+        app.showToast('SP ditandai sudah diserahkan.', 'success');
+        await refresh();
+      });
+    });
+  }
+
+  // A7 & A10: Pengaturan Lokasi, Radius, Jam, Batas Bulanan, Hari Belajar, Program, Backend GAS, & Reset Demo
+  function renderPengaturan(contentEl, app, data, refresh) {
+    var s = data.settings;
+    var currentGasUrl = global.ATS_API.getBackendUrl();
+    var allDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+    var activeDays = Array.isArray(s.hariBelajar) ? s.hariBelajar : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+
+    var daysHtml = allDays
+      .map(function (day) {
+        var checked = activeDays.indexOf(day) !== -1 ? 'checked' : '';
+        return (
+          '<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer;background:var(--color-white);">' +
+          '  <input type="checkbox" class="chk-hari-belajar" value="' + day + '" ' + checked + ' /> ' + day +
+          '</label>'
+        );
+      })
+      .join('');
+
+    var programsHtml = (data.programs || ['Tokyo Class'])
+      .map(function (p) {
+        return '<span class="badge badge-izin" style="font-size:0.86rem;padding:6px 12px;">' + app.escapeHtml(p) + '</span>';
+      })
+      .join(' ');
+
+    contentEl.innerHTML =
+      '<div class="stack-md">' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Pengaturan Lokasi, Jam, &amp; Batas Bulanan</h2>' +
       '    <div id="settings-err" class="alert alert-error" style="display:none;"></div>' +
       '    <form id="settings-form">' +
       '      <div class="grid-auto">' +
@@ -813,8 +1011,28 @@
       '          <label class="form-label" for="set-pulang">Jam Pulang</label>' +
       '          <input id="set-pulang" class="form-control" type="time" value="' + app.escapeHtml(s.jamPulang) + '" required />' +
       '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-alpa">Batas Alpa / Bulan</label>' +
+      '          <input id="set-alpa" class="form-control" type="number" min="1" value="' + (s.batasAlpa != null ? s.batasAlpa : 2) + '" required />' +
+      '        </div>' +
+      '        <div class="form-group">' +
+      '          <label class="form-label" for="set-izin">Batas Izin / Bulan</label>' +
+      '          <input id="set-izin" class="form-control" type="number" min="1" value="' + (s.batasIzin != null ? s.batasIzin : 3) + '" required />' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label">Hari Belajar</label>' +
+      '        <div style="display:flex;gap:8px;flex-wrap:wrap;">' + daysHtml + '</div>' +
       '      </div>' +
       '      <button type="submit" class="btn btn-primary">Simpan Pengaturan</button>' +
+      '    </form>' +
+      '  </section>' +
+      '  <section class="card">' +
+      '    <h2 class="card-title">Daftar Program / Kelas</h2>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' + programsHtml + '</div>' +
+      '    <form id="program-form" style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '      <input id="new-program-name" class="form-control" style="flex:1 1 200px;" type="text" placeholder="Tambah program baru (misal: Osaka Class)" required />' +
+      '      <button type="submit" class="btn btn-outline">Tambah Program</button>' +
       '    </form>' +
       '  </section>' +
       '  <section class="card">' +
@@ -857,6 +1075,10 @@
       e.preventDefault();
       var errEl = document.getElementById('settings-err');
       errEl.style.display = 'none';
+      var selectedDays = [];
+      contentEl.querySelectorAll('.chk-hari-belajar:checked').forEach(function (chk) {
+        selectedDays.push(chk.value);
+      });
       try {
         await global.ATS_API.updateSettings({
           schoolLat: document.getElementById('set-lat').value,
@@ -864,13 +1086,28 @@
           radiusMeter: document.getElementById('set-radius').value,
           jamMasuk: document.getElementById('set-masuk').value,
           batasTerlambat: document.getElementById('set-terlambat').value,
-          jamPulang: document.getElementById('set-pulang').value
+          jamPulang: document.getElementById('set-pulang').value,
+          batasAlpa: document.getElementById('set-alpa').value,
+          batasIzin: document.getElementById('set-izin').value,
+          hariBelajar: selectedDays
         });
         app.showToast('Pengaturan berhasil disimpan.', 'success');
         await refresh();
       } catch (err) {
         errEl.textContent = err.message || 'Gagal menyimpan pengaturan.';
         errEl.style.display = 'block';
+      }
+    });
+
+    document.getElementById('program-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var nameInput = document.getElementById('new-program-name');
+      try {
+        await global.ATS_API.addProgram(nameInput.value);
+        app.showToast('Program baru berhasil ditambahkan.', 'success');
+        await refresh();
+      } catch (err) {
+        app.showToast(err.message || 'Gagal menambah program.', 'error');
       }
     });
 
@@ -904,7 +1141,8 @@
       { key: 'pengguna', label: 'Kelola Pengguna', route: '#/admin/pengguna' },
       { key: 'absensi', label: 'Data Absensi & Koreksi', route: '#/admin/absensi' },
       { key: 'izin', label: 'Persetujuan Izin', route: '#/admin/izin' },
-      { key: 'rekap', label: 'Rekap & Unduh CSV', route: '#/admin/rekap' },
+      { key: 'sp', label: 'Surat Peringatan (SP)', route: '#/admin/sp' },
+      { key: 'rekap', label: 'Rekap Bulanan & CSV', route: '#/admin/rekap' },
       { key: 'pengaturan', label: 'Pengaturan Sekolah', route: '#/admin/pengaturan' }
     ];
 
@@ -967,6 +1205,8 @@
         renderAbsensi(bodyEl, app, data);
       } else if (activeItem.key === 'izin') {
         renderIzin(bodyEl, app, session, data, loadAndRender);
+      } else if (activeItem.key === 'sp') {
+        renderSp(bodyEl, app, session, data, loadAndRender);
       } else if (activeItem.key === 'rekap') {
         await renderRekap(bodyEl, app, data);
       } else if (activeItem.key === 'pengaturan') {

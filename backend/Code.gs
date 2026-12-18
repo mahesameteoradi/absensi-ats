@@ -17,7 +17,8 @@ var SHEET_NAMES = {
   ATTENDANCE: 'Attendance',
   LEAVES: 'LeaveRequests',
   CORRECTIONS: 'CorrectionLogs',
-  SETTINGS: 'Settings'
+  SETTINGS: 'Settings',
+  SP: 'SP'
 };
 
 var HEADERS = {
@@ -26,7 +27,8 @@ var HEADERS = {
   Attendance: ['id', 'sessionId', 'date', 'userId', 'status', 'checkInTime', 'checkOutTime', 'distanceMeter', 'note'],
   LeaveRequests: ['id', 'userId', 'date', 'type', 'reason', 'proofName', 'proofDataUrl', 'status', 'createdAt', 'reviewedBy', 'reviewedAt'],
   CorrectionLogs: ['id', 'changedBy', 'changedAt', 'studentId', 'date', 'oldValue', 'newValue', 'reason'],
-  Settings: ['key', 'value']
+  Settings: ['key', 'value'],
+  SP: ['id', 'nomor', 'tanggal', 'userId', 'bulan', 'alasan', 'catatanAdmin', 'diterbitkanOleh', 'statusPenyerahan', 'diserahkanAt']
 };
 
 function doGet(e) {
@@ -109,13 +111,13 @@ function seedInitialData_() {
   });
 
   var users = [
-    ['G001', 'Budi Santoso, S.Par.', 'guru', false, '654321', '654321', false, true, '', 'Pengampu Perhotelan'],
+    ['G001', 'Budi Santoso, S.Par.', 'guru', false, '654321', '654321', false, true, '', 'Pengampu Tokyo Class'],
     ['A001', 'Siti Rahmawati', 'admin', true, '654321', '654321', false, true, '', 'Tata Usaha / Admin'],
-    ['2026001', 'Ayu Lestari', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
-    ['2026002', 'Bagas Pratama', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
-    ['2026003', 'Citra Dewi', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
-    ['2026004', 'Dimas Saputra', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A'],
-    ['2026005', 'Eka Putri', 'siswa', false, '123456', '123456', true, true, '', 'XII Perhotelan A']
+    ['2026001', 'Ayu Lestari', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
+    ['2026002', 'Bagas Pratama', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
+    ['2026003', 'Citra Dewi', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
+    ['2026004', 'Dimas Saputra', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class'],
+    ['2026005', 'Eka Putri', 'siswa', false, '123456', '123456', true, true, '', 'Tokyo Class']
   ];
   appendRows_(SHEET_NAMES.USERS, users);
 
@@ -126,7 +128,11 @@ function seedInitialData_() {
     ['radiusMeter', 100],
     ['jamMasuk', '08:00'],
     ['batasTerlambat', '08:15'],
-    ['jamPulang', '16:00'],
+    ['jamPulang', '12:00'],
+    ['batasAlpa', 2],
+    ['batasIzin', 3],
+    ['hariBelajar', 'Senin,Selasa,Rabu,Kamis,Jumat'],
+    ['programs', 'Tokyo Class'],
     ['activeQrCode', ''],
     ['activeQrExpiresAt', 0]
   ];
@@ -193,7 +199,11 @@ function getSettingsMap_() {
     radiusMeter: Number(map.radiusMeter || 100),
     jamMasuk: String(map.jamMasuk || '08:00'),
     batasTerlambat: String(map.batasTerlambat || '08:15'),
-    jamPulang: String(map.jamPulang || '16:00'),
+    jamPulang: String(map.jamPulang || '12:00'),
+    batasAlpa: Number(map.batasAlpa != null && map.batasAlpa !== '' ? map.batasAlpa : 2),
+    batasIzin: Number(map.batasIzin != null && map.batasIzin !== '' ? map.batasIzin : 3),
+    hariBelajar: String(map.hariBelajar || 'Senin,Selasa,Rabu,Kamis,Jumat').split(',').filter(Boolean),
+    programs: String(map.programs || 'Tokyo Class').split(',').filter(Boolean),
     activeQrCode: String(map.activeQrCode || ''),
     activeQrExpiresAt: Number(map.activeQrExpiresAt || 0)
   };
@@ -274,6 +284,12 @@ function dispatchAction_(action, p) {
       return handleGetRecap_(p);
     case 'updateSettings':
       return handleUpdateSettings_(p);
+    case 'addProgram':
+      return handleAddProgram_(p);
+    case 'issueSp':
+      return handleIssueSp_(p);
+    case 'markSpDelivered':
+      return handleMarkSpDelivered_(p);
     default:
       throw new Error('Aksi backend tidak dikenal: ' + action);
   }
@@ -360,11 +376,10 @@ function handleGetStudentDashboard_(p) {
     if (counts.hasOwnProperty(r.status)) counts[r.status]++;
   });
 
-  var monthSessionCount = sessions.filter(function (s) {
-    return String(s.date).indexOf(monthPrefix) === 0;
-  }).length;
-  var totalForPct = Math.max(monthSessionCount, monthRecords.length);
-  var percentage = totalForPct > 0 ? Math.round(((counts.Hadir + counts.Terlambat) / totalForPct) * 100) : 0;
+  var batasAlpa = Number(settings.batasAlpa != null ? settings.batasAlpa : 2);
+  var batasIzin = Number(settings.batasIzin != null ? settings.batasIzin : 3);
+  var alpaState = counts.Alpa > batasAlpa ? 'exceeded' : counts.Alpa === batasAlpa ? 'warning' : 'normal';
+  var izinState = counts.Izin > batasIzin ? 'exceeded' : counts.Izin === batasIzin ? 'warning' : 'normal';
 
   var userLeaves = leaves
     .filter(function (lr) {
@@ -374,18 +389,31 @@ function handleGetStudentDashboard_(p) {
       return String(a.createdAt) < String(b.createdAt) ? 1 : -1;
     });
 
+  var spAll = readAll_(SHEET_NAMES.SP);
+  var studentSps = spAll
+    .filter(function (sp) {
+      return String(sp.userId) === String(p.userId);
+    })
+    .sort(function (a, b) {
+      return String(a.tanggal) < String(b.tanggal) ? 1 : -1;
+    });
+
   return {
     settings: settings,
     todayDate: todayDate,
     todaySession: todaySession,
     todayRecord: todayRecord,
     monthSummary: {
+      month: monthPrefix,
       counts: counts,
-      totalSessions: totalForPct,
-      percentage: percentage
+      batasAlpa: batasAlpa,
+      batasIzin: batasIzin,
+      alpaState: alpaState,
+      izinState: izinState
     },
     history: userHistory,
     leaveRequests: userLeaves,
+    spList: studentSps,
     deviceId: p.deviceId || ''
   };
 }
@@ -814,12 +842,85 @@ function handleGetAdminDashboard_() {
     return String(lr.status) === 'Menunggu';
   }).length;
 
+  var currentMonth = todayDate.slice(0, 7);
+  var batasAlpa = Number(settings.batasAlpa != null ? settings.batasAlpa : 2);
+  var batasIzin = Number(settings.batasIzin != null ? settings.batasIzin : 3);
+  var allSp = readAll_(SHEET_NAMES.SP);
+
+  var limitAlerts = [];
+  var needSpList = [];
+
+  activeStudents.forEach(function (stu) {
+    var recs = attendance.filter(function (a) {
+      return String(a.userId) === String(stu.id) && String(a.date).indexOf(currentMonth) === 0;
+    });
+    var alpaCount = 0;
+    var izinCount = 0;
+    recs.forEach(function (r) {
+      if (r.status === 'Alpa') alpaCount++;
+      else if (r.status === 'Izin') izinCount++;
+    });
+    var alpaState = alpaCount > batasAlpa ? 'exceeded' : alpaCount === batasAlpa ? 'warning' : 'normal';
+    var izinState = izinCount > batasIzin ? 'exceeded' : izinCount === batasIzin ? 'warning' : 'normal';
+
+    if (alpaState !== 'normal' || izinState !== 'normal') {
+      limitAlerts.push({
+        id: String(stu.id),
+        name: String(stu.name),
+        kelas: String(stu.kelas),
+        alpaCount: alpaCount,
+        batasAlpa: batasAlpa,
+        alpaState: alpaState,
+        izinCount: izinCount,
+        batasIzin: batasIzin,
+        izinState: izinState
+      });
+    }
+
+    if (alpaState === 'exceeded' || izinState === 'exceeded') {
+      var alreadyHasSp = allSp.some(function (sp) {
+        return String(sp.userId) === String(stu.id) && String(sp.bulan) === currentMonth;
+      });
+      if (!alreadyHasSp) {
+        var reasons = [];
+        if (alpaState === 'exceeded') reasons.push('Alpa melebihi batas bulanan (' + alpaCount + ' dari ' + batasAlpa + ')');
+        if (izinState === 'exceeded') reasons.push('Izin melebihi batas bulanan (' + izinCount + ' dari ' + batasIzin + ')');
+        needSpList.push({
+          id: String(stu.id),
+          name: String(stu.name),
+          kelas: String(stu.kelas),
+          bulan: currentMonth,
+          alpaCount: alpaCount,
+          izinCount: izinCount,
+          autoReason: reasons.join('; ')
+        });
+      }
+    }
+  });
+
+  var spList = allSp
+    .slice()
+    .sort(function (a, b) {
+      return String(a.tanggal) < String(b.tanggal) ? 1 : -1;
+    })
+    .map(function (sp) {
+      var u = userMap[String(sp.userId)];
+      sp.userName = u ? String(u.name) : String(sp.userId);
+      sp.userKelas = u ? String(u.kelas) : '';
+      return sp;
+    });
+
   return {
     todayDate: todayDate,
+    currentMonth: currentMonth,
     todaySession: todaySession,
     totalActiveStudents: activeStudents.length,
     todayCounts: counts,
     pendingLeavesCount: pendingLeavesCount,
+    limitAlerts: limitAlerts,
+    needSpList: needSpList,
+    spList: spList,
+    programs: settings.programs || ['Tokyo Class'],
     users: users.map(sanitizeUser_),
     attendanceList: attendanceList,
     leaveRequests: leaveRequests,
@@ -926,11 +1027,13 @@ function handleReviewLeaveRequest_(p) {
 }
 
 function handleGetRecap_(p) {
-  var startDate = p.startDate || '';
-  var endDate = p.endDate || '';
+  var month = p.month || formatDateISO_(new Date()).slice(0, 7);
   var targetUserId = p.userId || 'ALL';
+  var limitFilter = p.limitFilter || 'ALL';
+  var settings = getSettingsMap_();
+  var batasAlpa = Number(settings.batasAlpa != null ? settings.batasAlpa : 2);
+  var batasIzin = Number(settings.batasIzin != null ? settings.batasIzin : 3);
   var users = readAll_(SHEET_NAMES.USERS);
-  var sessions = readAll_(SHEET_NAMES.SESSIONS);
   var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
 
   var targetUsers = users.filter(function (u) {
@@ -939,57 +1042,106 @@ function handleGetRecap_(p) {
     return true;
   });
 
-  var filteredSessions = sessions.filter(function (s) {
-    if (startDate && String(s.date) < startDate) return false;
-    if (endDate && String(s.date) > endDate) return false;
-    return true;
-  });
-
-  var totalSessions = filteredSessions.length;
-  var rows = targetUsers.map(function (u) {
-    var recs = attendance.filter(function (a) {
-      if (String(a.userId) !== String(u.id)) return false;
-      if (startDate && String(a.date) < startDate) return false;
-      if (endDate && String(a.date) > endDate) return false;
+  var rows = targetUsers
+    .map(function (u) {
+      var recs = attendance.filter(function (a) {
+        return String(a.userId) === String(u.id) && String(a.date).indexOf(month) === 0;
+      });
+      var c = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+      recs.forEach(function (r) {
+        if (c.hasOwnProperty(r.status)) c[r.status]++;
+      });
+      var alpaState = c.Alpa > batasAlpa ? 'exceeded' : c.Alpa === batasAlpa ? 'warning' : 'normal';
+      var izinState = c.Izin > batasIzin ? 'exceeded' : c.Izin === batasIzin ? 'warning' : 'normal';
+      return {
+        id: String(u.id),
+        name: String(u.name),
+        kelas: String(u.kelas),
+        Hadir: c.Hadir,
+        Terlambat: c.Terlambat,
+        Izin: c.Izin,
+        Sakit: c.Sakit,
+        Alpa: c.Alpa,
+        alpaState: alpaState,
+        izinState: izinState,
+        reachesOrExceedsLimit: alpaState !== 'normal' || izinState !== 'normal'
+      };
+    })
+    .filter(function (r) {
+      if (limitFilter === 'LIMIT_ONLY') return r.reachesOrExceedsLimit;
       return true;
     });
-    var c = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
-    recs.forEach(function (r) {
-      if (c.hasOwnProperty(r.status)) c[r.status]++;
-    });
-    var denom = Math.max(totalSessions, recs.length);
-    var pct = denom > 0 ? Math.round(((c.Hadir + c.Terlambat) / denom) * 100) : 0;
-    return {
-      id: String(u.id),
-      name: String(u.name),
-      kelas: String(u.kelas),
-      Hadir: c.Hadir,
-      Terlambat: c.Terlambat,
-      Izin: c.Izin,
-      Sakit: c.Sakit,
-      Alpa: c.Alpa,
-      totalSessions: denom,
-      percentage: pct
-    };
-  });
 
-  return { rows: rows, totalSessions: totalSessions };
+  return { month: month, batasAlpa: batasAlpa, batasIzin: batasIzin, rows: rows };
 }
 
 function handleUpdateSettings_(p) {
   var lat = Number(p.schoolLat);
   var lng = Number(p.schoolLng);
   var radius = Number(p.radiusMeter);
+  var batasAlpa = Number(p.batasAlpa != null ? p.batasAlpa : 2);
+  var batasIzin = Number(p.batasIzin != null ? p.batasIzin : 3);
   if (isNaN(lat) || isNaN(lng)) throw new Error('Koordinat sekolah tidak valid.');
   if (isNaN(radius) || radius < 10) throw new Error('Radius minimal 10 meter.');
+  if (isNaN(batasAlpa) || batasAlpa < 1 || isNaN(batasIzin) || batasIzin < 1) {
+    throw new Error('Batas Alpa dan Izin minimal 1.');
+  }
 
   setSettingKey_('schoolLat', Number(lat.toFixed(6)));
   setSettingKey_('schoolLng', Number(lng.toFixed(6)));
   setSettingKey_('radiusMeter', Math.round(radius));
   setSettingKey_('jamMasuk', String(p.jamMasuk || '08:00'));
   setSettingKey_('batasTerlambat', String(p.batasTerlambat || '08:15'));
-  setSettingKey_('jamPulang', String(p.jamPulang || '16:00'));
+  setSettingKey_('jamPulang', String(p.jamPulang || '12:00'));
+  setSettingKey_('batasAlpa', Math.round(batasAlpa));
+  setSettingKey_('batasIzin', Math.round(batasIzin));
+  if (Array.isArray(p.hariBelajar) && p.hariBelajar.length) {
+    setSettingKey_('hariBelajar', p.hariBelajar.join(','));
+  }
   return getSettingsMap_();
+}
+
+function handleAddProgram_(p) {
+  var clean = String(p.programName || '').trim();
+  if (!clean) throw new Error('Nama program wajib diisi.');
+  var settings = getSettingsMap_();
+  var programs = settings.programs || ['Tokyo Class'];
+  if (programs.some(function (x) { return x.toLowerCase() === clean.toLowerCase(); })) {
+    throw new Error('Program "' + clean + '" sudah ada.');
+  }
+  programs.push(clean);
+  setSettingKey_('programs', programs.join(','));
+  return programs;
+}
+
+function handleIssueSp_(p) {
+  var alasan = String(p.alasan || '').trim();
+  if (!alasan) throw new Error('Alasan SP wajib diisi.');
+  var spAll = readAll_(SHEET_NAMES.SP);
+  var nextNum = String(spAll.length + 1).padStart(3, '0');
+  var todayStr = formatDateISO_(new Date());
+  var bulan = p.bulan || todayStr.slice(0, 7);
+  var users = readAll_(SHEET_NAMES.USERS);
+  var adminUser = users.find(function (u) { return String(u.id) === String(p.adminId); });
+  var id = 'SP-' + nextNum + '-' + String(Date.now()).slice(-4);
+  var nomor = 'SP-' + nextNum + '/ATS/' + bulan;
+  var diterbitkanOleh = adminUser ? adminUser.name + ' (' + adminUser.id + ')' : p.adminId;
+  var catatan = String(p.catatanAdmin || '').trim();
+
+  appendRows_(SHEET_NAMES.SP, [[
+    id, nomor, todayStr, p.userId, bulan, alasan, catatan, diterbitkanOleh, 'Belum Diserahkan', ''
+  ]]);
+  return { id: id, nomor: nomor };
+}
+
+function handleMarkSpDelivered_(p) {
+  var spAll = readAll_(SHEET_NAMES.SP);
+  var sp = spAll.find(function (x) { return String(x.id) === String(p.spId); });
+  if (!sp) throw new Error('Catatan SP tidak ditemukan.');
+  sp.statusPenyerahan = 'Sudah Diserahkan';
+  sp.diserahkanAt = new Date().toISOString();
+  updateRow_(SHEET_NAMES.SP, sp._row, sp);
+  return sp;
 }
 
 function handleImportStudents_(p) {

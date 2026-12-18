@@ -189,19 +189,55 @@
       '    </div>' +
       '  </section>' +
 
-      // S3: Ringkasan Bulan Ini
+      // S3: Ringkasan Bulan Ini (tanpa persentase, dengan sisa kuota Alpa & Izin)
       '  <section class="card">' +
-      '    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
-      '      <h2 class="card-title" style="margin:0;">Ringkasan Bulan Ini</h2>' +
-      '      <strong style="color:var(--color-primary);">' + summary.percentage + '% Kehadiran</strong>' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
+      '      <h2 class="card-title" style="margin:0;">Ringkasan Bulan Ini (' + app.escapeHtml(summary.month) + ')</h2>' +
       '    </div>' +
-      '    <div class="grid-auto">' +
+      '    <div class="grid-auto" style="margin-bottom:12px;">' +
       '      <div class="stat-box"><div class="stat-label">Hadir</div><div class="stat-value">' + summary.counts.Hadir + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Terlambat</div><div class="stat-value">' + summary.counts.Terlambat + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Izin</div><div class="stat-value">' + summary.counts.Izin + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Sakit</div><div class="stat-value">' + summary.counts.Sakit + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Alpa</div><div class="stat-value">' + summary.counts.Alpa + '</div></div>' +
       '    </div>' +
+      '    <div class="grid-auto">' +
+      '      <div class="stat-box" style="' +
+      (summary.alpaState === 'exceeded'
+        ? 'background:var(--color-danger-bg);border-color:#F5C2C0;'
+        : summary.alpaState === 'warning'
+        ? 'background:var(--color-warning-bg);border-color:#F3D999;'
+        : '') +
+      '">' +
+      '        <div class="stat-label">Kuota Alpa</div>' +
+      '        <div class="stat-value" style="font-size:1.05rem;">Alpa ' + summary.counts.Alpa + ' dari ' + summary.batasAlpa + '</div>' +
+      (summary.alpaState === 'exceeded'
+        ? '<span class="badge badge-alpa" style="margin-top:4px;">Melebihi batas</span>'
+        : summary.alpaState === 'warning'
+        ? '<span class="badge badge-terlambat" style="margin-top:4px;">Mencapai batas</span>'
+        : '<span class="muted" style="font-size:0.78rem;">Sisa kuota: ' + Math.max(0, summary.batasAlpa - summary.counts.Alpa) + '</span>') +
+      '      </div>' +
+      '      <div class="stat-box" style="' +
+      (summary.izinState === 'exceeded'
+        ? 'background:var(--color-danger-bg);border-color:#F5C2C0;'
+        : summary.izinState === 'warning'
+        ? 'background:var(--color-warning-bg);border-color:#F3D999;'
+        : '') +
+      '">' +
+      '        <div class="stat-label">Kuota Izin</div>' +
+      '        <div class="stat-value" style="font-size:1.05rem;">Izin ' + summary.counts.Izin + ' dari ' + summary.batasIzin + '</div>' +
+      (summary.izinState === 'exceeded'
+        ? '<span class="badge badge-alpa" style="margin-top:4px;">Melebihi batas</span>'
+        : summary.izinState === 'warning'
+        ? '<span class="badge badge-terlambat" style="margin-top:4px;">Mencapai batas</span>'
+        : '<span class="muted" style="font-size:0.78rem;">Sisa kuota: ' + Math.max(0, summary.batasIzin - summary.counts.Izin) + '</span>') +
+      '      </div>' +
+      '    </div>' +
+      (data.spList && data.spList.length
+        ? '<div class="alert alert-error" style="margin:12px 0 0;">Anda memiliki <strong>' +
+          data.spList.length +
+          ' Surat Peringatan (SP)</strong>. Buka tab <strong>Profil</strong> untuk melihat detail alasan SP.</div>'
+        : '') +
       '  </section>' +
       '</div>';
 
@@ -433,9 +469,32 @@
       '    <div class="grid-auto">' +
       '      <div class="stat-box"><div class="stat-label">ID Siswa</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.id) + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">Nama</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.name) + '</div></div>' +
-      '      <div class="stat-box"><div class="stat-label">Kelas</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.kelas || '-') + '</div></div>' +
+      '      <div class="stat-box"><div class="stat-label">Program / Kelas</div><div class="stat-value" style="font-size:1.1rem;">' + app.escapeHtml(user.kelas || '-') + '</div></div>' +
       '      <div class="stat-box"><div class="stat-label">HP Terikat (Simulasi)</div><div class="stat-value" style="font-size:1.1rem;"><code>' + app.escapeHtml(user.boundDeviceId || data.deviceId) + '</code></div></div>' +
       '    </div>' +
+      '  </section>' +
+      // S7: Surat Peringatan (SP) yang pernah diterima
+      '  <section class="card">' +
+      '    <h2 class="card-title">Surat Peringatan (SP)</h2>' +
+      (data.spList && data.spList.length
+        ? '<div class="stack-md">' +
+          data.spList
+            .map(function (sp) {
+              return (
+                '<div class="stat-box" style="background:var(--color-danger-bg);border-color:#F5C2C0;">' +
+                '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '    <strong>' + app.escapeHtml(sp.nomor) + '</strong>' +
+                '    <span class="badge ' + (sp.statusPenyerahan === 'Sudah Diserahkan' ? 'badge-hadir' : 'badge-terlambat') + '">' + app.escapeHtml(sp.statusPenyerahan) + '</span>' +
+                '  </div>' +
+                '  <p style="margin:6px 0 4px;font-size:0.9rem;"><strong>Alasan:</strong> ' + app.escapeHtml(sp.alasan) + '</p>' +
+                (sp.catatanAdmin ? '<p style="margin:0 0 4px;font-size:0.88rem;"><strong>Catatan Admin:</strong> ' + app.escapeHtml(sp.catatanAdmin) + '</p>' : '') +
+                '  <span class="muted" style="font-size:0.8rem;">Tanggal terbit: ' + app.escapeHtml(sp.tanggal) + ' · Bulan terkait: ' + app.escapeHtml(sp.bulan) + '</span>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '<p class="muted" style="margin:0;">Tidak ada Surat Peringatan (SP).</p>') +
       '  </section>' +
       '  <section class="card">' +
       '    <h2 class="card-title">Ganti PIN</h2>' +

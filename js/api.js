@@ -83,6 +83,28 @@
           guruUser.canAdmin = false;
           changed = true;
         }
+        if (!Array.isArray(parsed.spList)) {
+          parsed.spList = [];
+          changed = true;
+        }
+        if (!Array.isArray(parsed.programs) || !parsed.programs.length) {
+          parsed.programs = ['Tokyo Class'];
+          changed = true;
+        }
+        if (parsed.settings) {
+          if (parsed.settings.batasAlpa == null) {
+            parsed.settings.batasAlpa = 2;
+            changed = true;
+          }
+          if (parsed.settings.batasIzin == null) {
+            parsed.settings.batasIzin = 3;
+            changed = true;
+          }
+          if (!Array.isArray(parsed.settings.hariBelajar)) {
+            parsed.settings.hariBelajar = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+            changed = true;
+          }
+        }
         if (changed) {
           localStorage.setItem(DB_KEY, JSON.stringify(parsed));
         }
@@ -337,24 +359,10 @@
         }
       });
 
-      var monthSessionCount = db.sessions.filter(function (s) {
-        return s.date && s.date.indexOf(monthPrefix) === 0;
-      }).length;
-      if (
-        db.activeSession &&
-        db.activeSession.date.indexOf(monthPrefix) === 0 &&
-        !db.sessions.some(function (s) {
-          return s.id === db.activeSession.id;
-        })
-      ) {
-        monthSessionCount++;
-      }
-
-      var totalForPct = Math.max(monthSessionCount, monthRecords.length);
-      var percentage =
-        totalForPct > 0
-          ? Math.round(((counts.Hadir + counts.Terlambat) / totalForPct) * 100)
-          : 0;
+      var batasAlpa = Number(db.settings.batasAlpa != null ? db.settings.batasAlpa : 2);
+      var batasIzin = Number(db.settings.batasIzin != null ? db.settings.batasIzin : 3);
+      var alpaState = counts.Alpa > batasAlpa ? 'exceeded' : counts.Alpa === batasAlpa ? 'warning' : 'normal';
+      var izinState = counts.Izin > batasIzin ? 'exceeded' : counts.Izin === batasIzin ? 'warning' : 'normal';
 
       var leaveRequests = db.leaveRequests
         .filter(function (lr) {
@@ -364,18 +372,30 @@
           return a.createdAt < b.createdAt ? 1 : -1;
         });
 
+      var studentSps = (db.spList || [])
+        .filter(function (sp) {
+          return sp.userId === userId;
+        })
+        .sort(function (a, b) {
+          return a.tanggal < b.tanggal ? 1 : -1;
+        });
+
       return {
         settings: Object.assign({}, db.settings),
         todayDate: todayDate,
         todaySession: todaySession,
         todayRecord: todayRecord,
         monthSummary: {
+          month: monthPrefix,
           counts: counts,
-          totalSessions: totalForPct,
-          percentage: percentage
+          batasAlpa: batasAlpa,
+          batasIzin: batasIzin,
+          alpaState: alpaState,
+          izinState: izinState
         },
         history: userHistory,
         leaveRequests: leaveRequests,
+        spList: studentSps,
         deviceId: getDeviceId()
       };
     },
@@ -942,12 +962,91 @@
           });
         });
 
+      var currentMonth = todayDate.slice(0, 7);
+      var batasAlpa = Number(db.settings.batasAlpa != null ? db.settings.batasAlpa : 2);
+      var batasIzin = Number(db.settings.batasIzin != null ? db.settings.batasIzin : 3);
+      var allSp = db.spList || [];
+
+      var limitAlerts = [];
+      var needSpList = [];
+
+      activeStudents.forEach(function (stu) {
+        var recs = db.attendance.filter(function (a) {
+          return a.userId === stu.id && a.date && a.date.indexOf(currentMonth) === 0;
+        });
+        var alpaCount = 0;
+        var izinCount = 0;
+        recs.forEach(function (r) {
+          if (r.status === 'Alpa') alpaCount++;
+          else if (r.status === 'Izin') izinCount++;
+        });
+
+        var alpaState = alpaCount > batasAlpa ? 'exceeded' : alpaCount === batasAlpa ? 'warning' : 'normal';
+        var izinState = izinCount > batasIzin ? 'exceeded' : izinCount === batasIzin ? 'warning' : 'normal';
+
+        if (alpaState !== 'normal' || izinState !== 'normal') {
+          limitAlerts.push({
+            id: stu.id,
+            name: stu.name,
+            kelas: stu.kelas,
+            alpaCount: alpaCount,
+            batasAlpa: batasAlpa,
+            alpaState: alpaState,
+            izinCount: izinCount,
+            batasIzin: batasIzin,
+            izinState: izinState
+          });
+        }
+
+        if (alpaState === 'exceeded' || izinState === 'exceeded') {
+          var alreadyHasSp = allSp.some(function (sp) {
+            return sp.userId === stu.id && sp.bulan === currentMonth;
+          });
+          if (!alreadyHasSp) {
+            var reasons = [];
+            if (alpaState === 'exceeded') {
+              reasons.push('Alpa melebihi batas bulanan (' + alpaCount + ' dari ' + batasAlpa + ')');
+            }
+            if (izinState === 'exceeded') {
+              reasons.push('Izin melebihi batas bulanan (' + izinCount + ' dari ' + batasIzin + ')');
+            }
+            needSpList.push({
+              id: stu.id,
+              name: stu.name,
+              kelas: stu.kelas,
+              bulan: currentMonth,
+              alpaCount: alpaCount,
+              izinCount: izinCount,
+              autoReason: reasons.join('; ')
+            });
+          }
+        }
+      });
+
+      var spList = allSp
+        .slice()
+        .sort(function (a, b) {
+          return a.tanggal < b.tanggal ? 1 : -1;
+        })
+        .map(function (sp) {
+          var u = userMap[sp.userId];
+          return Object.assign({}, sp, {
+            userName: u ? u.name : sp.userId,
+            userKelas: u ? u.kelas : ''
+          });
+        });
+
       return {
         todayDate: todayDate,
+        currentMonth: currentMonth,
         todaySession: todaySession,
         totalActiveStudents: activeStudents.length,
         todayCounts: counts,
         pendingLeavesCount: pendingLeavesCount,
+        limitAlerts: limitAlerts,
+        needSpList: needSpList,
+        spList: spList,
+        programs: (db.programs || ['Tokyo Class']).slice(),
         users: users,
         attendanceList: attendanceList,
         leaveRequests: leaveRequests,
@@ -1127,9 +1226,11 @@
 
     async getRecap(filters) {
       var db = loadDb();
-      var startDate = filters.startDate || '';
-      var endDate = filters.endDate || '';
+      var month = filters.month || global.ATS_DATA.formatDateISO(new Date()).slice(0, 7);
       var targetUserId = filters.userId || 'ALL';
+      var limitFilter = filters.limitFilter || 'ALL';
+      var batasAlpa = Number(db.settings.batasAlpa != null ? db.settings.batasAlpa : 2);
+      var batasIzin = Number(db.settings.batasIzin != null ? db.settings.batasIzin : 3);
 
       var targetUsers = db.users.filter(function (u) {
         if (u.role !== 'siswa') return false;
@@ -1137,45 +1238,100 @@
         return true;
       });
 
-      var filteredSessions = db.sessions.filter(function (s) {
-        if (startDate && s.date < startDate) return false;
-        if (endDate && s.date > endDate) return false;
-        return true;
-      });
-
-      var totalSessions = filteredSessions.length;
-
-      var rows = targetUsers.map(function (u) {
-        var recs = db.attendance.filter(function (a) {
-          if (a.userId !== u.id) return false;
-          if (startDate && a.date < startDate) return false;
-          if (endDate && a.date > endDate) return false;
+      var rows = targetUsers
+        .map(function (u) {
+          var recs = db.attendance.filter(function (a) {
+            return a.userId === u.id && a.date && a.date.indexOf(month) === 0;
+          });
+          var c = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+          recs.forEach(function (r) {
+            if (c.hasOwnProperty(r.status)) c[r.status]++;
+          });
+          var alpaState = c.Alpa > batasAlpa ? 'exceeded' : c.Alpa === batasAlpa ? 'warning' : 'normal';
+          var izinState = c.Izin > batasIzin ? 'exceeded' : c.Izin === batasIzin ? 'warning' : 'normal';
+          return {
+            id: u.id,
+            name: u.name,
+            kelas: u.kelas,
+            Hadir: c.Hadir,
+            Terlambat: c.Terlambat,
+            Izin: c.Izin,
+            Sakit: c.Sakit,
+            Alpa: c.Alpa,
+            alpaState: alpaState,
+            izinState: izinState,
+            reachesOrExceedsLimit: alpaState !== 'normal' || izinState !== 'normal'
+          };
+        })
+        .filter(function (r) {
+          if (limitFilter === 'LIMIT_ONLY') return r.reachesOrExceedsLimit;
           return true;
         });
-        var c = { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
-        recs.forEach(function (r) {
-          if (c.hasOwnProperty(r.status)) c[r.status]++;
-        });
-        var denom = Math.max(totalSessions, recs.length);
-        var pct = denom > 0 ? Math.round(((c.Hadir + c.Terlambat) / denom) * 100) : 0;
-        return {
-          id: u.id,
-          name: u.name,
-          kelas: u.kelas,
-          Hadir: c.Hadir,
-          Terlambat: c.Terlambat,
-          Izin: c.Izin,
-          Sakit: c.Sakit,
-          Alpa: c.Alpa,
-          totalSessions: denom,
-          percentage: pct
-        };
-      });
 
       return {
-        rows: rows,
-        totalSessions: totalSessions
+        month: month,
+        batasAlpa: batasAlpa,
+        batasIzin: batasIzin,
+        rows: rows
       };
+    },
+
+    async addProgram(programName) {
+      var db = loadDb();
+      var clean = String(programName || '').trim();
+      if (!clean) throw new Error('Nama program wajib diisi.');
+      db.programs = db.programs || ['Tokyo Class'];
+      if (
+        db.programs.some(function (p) {
+          return p.toLowerCase() === clean.toLowerCase();
+        })
+      ) {
+        throw new Error('Program "' + clean + '" sudah ada.');
+      }
+      db.programs.push(clean);
+      saveDb(db);
+      return db.programs.slice();
+    },
+
+    async issueSp(payload) {
+      var db = loadDb();
+      var alasan = String(payload.alasan || '').trim();
+      if (!alasan) throw new Error('Alasan SP wajib diisi.');
+      db.spList = db.spList || [];
+      var nextNum = String(db.spList.length + 1).padStart(3, '0');
+      var todayStr = global.ATS_DATA.formatDateISO(new Date());
+      var bulan = payload.bulan || todayStr.slice(0, 7);
+      var adminUser = db.users.find(function (u) {
+        return u.id === payload.adminId;
+      });
+      var newSp = {
+        id: 'SP-' + nextNum + '-' + Date.now().toString().slice(-4),
+        nomor: 'SP-' + nextNum + '/ATS/' + bulan,
+        tanggal: todayStr,
+        userId: payload.userId,
+        bulan: bulan,
+        alasan: alasan,
+        catatanAdmin: String(payload.catatanAdmin || '').trim(),
+        diterbitkanOleh: adminUser ? adminUser.name + ' (' + adminUser.id + ')' : payload.adminId,
+        statusPenyerahan: 'Belum Diserahkan',
+        diserahkanAt: null
+      };
+      db.spList.unshift(newSp);
+      saveDb(db);
+      return newSp;
+    },
+
+    async markSpDelivered(spId) {
+      var db = loadDb();
+      db.spList = db.spList || [];
+      var sp = db.spList.find(function (x) {
+        return x.id === spId;
+      });
+      if (!sp) throw new Error('Catatan SP tidak ditemukan.');
+      sp.statusPenyerahan = 'Sudah Diserahkan';
+      sp.diserahkanAt = new Date().toISOString();
+      saveDb(db);
+      return sp;
     },
 
     async updateSettings(newSettings) {
@@ -1183,12 +1339,17 @@
       var lat = Number(newSettings.schoolLat);
       var lng = Number(newSettings.schoolLng);
       var radius = Number(newSettings.radiusMeter);
+      var batasAlpa = Number(newSettings.batasAlpa != null ? newSettings.batasAlpa : 2);
+      var batasIzin = Number(newSettings.batasIzin != null ? newSettings.batasIzin : 3);
 
       if (isNaN(lat) || isNaN(lng)) {
         throw new Error('Koordinat sekolah tidak valid.');
       }
       if (isNaN(radius) || radius < 10) {
         throw new Error('Radius minimal 10 meter.');
+      }
+      if (isNaN(batasAlpa) || batasAlpa < 1 || isNaN(batasIzin) || batasIzin < 1) {
+        throw new Error('Batas Alpa dan Izin minimal 1.');
       }
 
       db.settings = {
@@ -1198,7 +1359,12 @@
         radiusMeter: Math.round(radius),
         jamMasuk: String(newSettings.jamMasuk || '08:00'),
         batasTerlambat: String(newSettings.batasTerlambat || '08:15'),
-        jamPulang: String(newSettings.jamPulang || '16:00')
+        jamPulang: String(newSettings.jamPulang || '12:00'),
+        batasAlpa: Math.round(batasAlpa),
+        batasIzin: Math.round(batasIzin),
+        hariBelajar: Array.isArray(newSettings.hariBelajar) && newSettings.hariBelajar.length
+          ? newSettings.hariBelajar
+          : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat']
       };
       saveDb(db);
       return Object.assign({}, db.settings);
@@ -1370,6 +1536,21 @@
   api.updateSettings = async function (newSettings) {
     if (!getBackendUrl()) return localApi.updateSettings(newSettings);
     return callRemote('updateSettings', newSettings);
+  };
+
+  api.addProgram = async function (programName) {
+    if (!getBackendUrl()) return localApi.addProgram(programName);
+    return callRemote('addProgram', { programName: programName });
+  };
+
+  api.issueSp = async function (payload) {
+    if (!getBackendUrl()) return localApi.issueSp(payload);
+    return callRemote('issueSp', payload);
+  };
+
+  api.markSpDelivered = async function (spId) {
+    if (!getBackendUrl()) return localApi.markSpDelivered(spId);
+    return callRemote('markSpDelivered', { spId: spId });
   };
 
   global.ATS_API = api;
