@@ -1015,7 +1015,11 @@
         return lr.status === 'Menunggu';
       }).length;
 
-      var users = db.users.map(sanitizeUser);
+      var users = db.users.map(function (u) {
+        var su = sanitizeUser(u);
+        su.pin = u.pin ? String(u.pin) : '';
+        return su;
+      });
       var userMap = {};
       db.users.forEach(function (u) {
         userMap[u.id] = u;

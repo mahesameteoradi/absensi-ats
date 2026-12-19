@@ -463,6 +463,7 @@
       '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
       '    <h2 class="card-title" style="margin:0;">Kelola Pengguna</h2>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '      <button type="button" id="btn-export-users" class="btn btn-outline btn-sm">Ekspor Excel</button>' +
       '      <button type="button" id="btn-import-excel" class="btn btn-outline btn-sm">Import Excel</button>' +
       '      <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Akun</button>' +
       '    </div>' +
@@ -494,6 +495,65 @@
 
     document.getElementById('btn-import-excel').addEventListener('click', function () {
       openImportExcelModal(app, data.users, refresh);
+    });
+
+    document.getElementById('btn-export-users').addEventListener('click', async function () {
+      if (!filteredUsers.length) {
+        await app.showResultModal({
+          type: 'error',
+          title: 'Tidak Ada Data',
+          message: 'Tidak ada akun pada tab ini untuk diekspor.'
+        });
+        return;
+      }
+      var exportRows = filteredUsers.map(function (u) {
+        return {
+          ID: u.id,
+          Nama: u.name,
+          Program: u.kelas || '-',
+          Peran: String(u.role || '').toUpperCase(),
+          'PIN / Kata Sandi': u.pin || '-',
+          Status: u.active ? 'Aktif' : 'Nonaktif',
+          'Wajib Ganti PIN': u.mustChangePin ? 'Ya' : 'Tidak'
+        };
+      });
+      var fileLabel = activeRoleTab === 'ALL' ? 'semua-pengguna' : activeRoleTab;
+      if (typeof global.XLSX !== 'undefined') {
+        var ws = global.XLSX.utils.json_to_sheet(exportRows);
+        var wb = global.XLSX.utils.book_new();
+        global.XLSX.utils.book_append_sheet(wb, ws, 'Pengguna');
+        global.XLSX.writeFile(wb, 'data-akun-' + fileLabel + '-ats.xlsx');
+      } else {
+        var headers = ['ID', 'Nama', 'Program', 'Peran', 'PIN / Kata Sandi', 'Status', 'Wajib Ganti PIN'];
+        var lines = [headers.join(',')];
+        exportRows.forEach(function (r) {
+          lines.push(
+            [
+              r.ID,
+              '"' + String(r.Nama).replace(/"/g, '""') + '"',
+              '"' + String(r.Program).replace(/"/g, '""') + '"',
+              r.Peran,
+              '"' + String(r['PIN / Kata Sandi']).replace(/"/g, '""') + '"',
+              r.Status,
+              r['Wajib Ganti PIN']
+            ].join(',')
+          );
+        });
+        var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'data-akun-' + fileLabel + '-ats.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+      await app.showResultModal({
+        type: 'success',
+        title: 'Ekspor Berhasil',
+        message: 'Berhasil mengekspor ' + exportRows.length + ' akun (beserta ID & PIN/kata sandi).'
+      });
     });
 
     contentEl.querySelectorAll('.btn-edit-user').forEach(function (btn) {

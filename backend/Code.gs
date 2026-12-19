@@ -1124,7 +1124,11 @@ function handleGetAdminDashboard_() {
     spList: spList,
     sppPayments: sppPayments,
     programs: settings.programs || ['Tokyo Class'],
-    users: users.map(sanitizeUser_),
+    users: users.map(function (u) {
+      var su = sanitizeUser_(u);
+      su.pin = u.pin ? String(u.pin) : '';
+      return su;
+    }),
     attendanceList: attendanceList,
     leaveRequests: leaveRequests,
     correctionLogs: corrections.slice().reverse(),
