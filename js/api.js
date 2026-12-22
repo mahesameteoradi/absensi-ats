@@ -1308,7 +1308,7 @@
       req.reviewedBy = payload.reviewerId;
       req.reviewedAt = new Date().toISOString();
 
-      // Jika disetujui, catat ke absensi tanggal tersebut bila belum ada
+      // Jika disetujui, catat ke absensi tanggal tersebut (atau ubah Alpa menjadi Izin/Sakit jika sesi sudah ditutup)
       if (payload.status === 'Disetujui') {
         var idx = db.attendance.findIndex(function (a) {
           return a.userId === req.userId && a.date === req.date;
@@ -1325,6 +1325,9 @@
             distanceMeter: null,
             note: 'Izin disetujui: ' + req.reason
           });
+        } else if (db.attendance[idx].status === 'Alpa') {
+          db.attendance[idx].status = req.type;
+          db.attendance[idx].note = 'Izin disetujui (menggantikan Alpa): ' + req.reason;
         }
       }
 

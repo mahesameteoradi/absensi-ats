@@ -1220,14 +1220,18 @@ function handleReviewLeaveRequest_(p) {
 
   if (p.status === 'Disetujui') {
     var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
-    var exists = attendance.some(function (a) {
+    var existingAtt = attendance.find(function (a) {
       return String(a.userId) === String(req.userId) && String(a.date) === String(req.date);
     });
-    if (!exists) {
+    if (!existingAtt) {
       appendRows_(SHEET_NAMES.ATTENDANCE, [[
         'ATT-' + req.date + '-' + req.userId, 'SES-' + req.date, req.date, req.userId,
         req.type, '', '', '', 'Izin disetujui: ' + req.reason
       ]]);
+    } else if (String(existingAtt.status) === 'Alpa') {
+      existingAtt.status = req.type;
+      existingAtt.note = 'Izin disetujui (menggantikan Alpa): ' + req.reason;
+      updateRow_(SHEET_NAMES.ATTENDANCE, existingAtt._row, existingAtt);
     }
   }
   return req;
