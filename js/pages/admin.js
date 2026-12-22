@@ -618,29 +618,48 @@
     });
   }
 
-  // A4 & A8: Data Absensi dengan Pencarian (terpisah Siswa & Guru) & Riwayat Koreksi
+  // A4 & A8: Data Absensi dengan Pencarian, Filter & Pengelompokan Tanggal (terpisah Siswa & Guru)
   function renderAbsensi(contentEl, app, data) {
     var activeAbsensiTab = renderAbsensi._tab || 'siswa';
+    var selectedDate = renderAbsensi._date || 'ALL';
     var siswaAttCount = data.attendanceList.filter(function (a) { return a.userRole === 'siswa'; }).length;
     var guruAttCount = data.attendanceList.filter(function (a) { return a.userRole === 'guru'; }).length;
+
+    var dateSet = {};
+    data.attendanceList.forEach(function (a) {
+      if (a.userRole === activeAbsensiTab && a.date) {
+        dateSet[a.date] = true;
+      }
+    });
+    var availableDates = Object.keys(dateSet).sort().reverse();
+    if (selectedDate !== 'ALL' && availableDates.indexOf(selectedDate) === -1) {
+      selectedDate = 'ALL';
+      renderAbsensi._date = 'ALL';
+    }
+
+    var dateOptionsHtml =
+      '<option value="ALL"' + (selectedDate === 'ALL' ? ' selected' : '') + '>Semua Tanggal</option>' +
+      availableDates
+        .map(function (d) {
+          return '<option value="' + app.escapeHtml(d) + '"' + (selectedDate === d ? ' selected' : '') + '>' + app.escapeHtml(d) + '</option>';
+        })
+        .join('');
 
     contentEl.innerHTML =
       '<div class="stack-md">' +
       '  <section class="card">' +
       '    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
       '      <h2 class="card-title" style="margin:0;">Data Absensi</h2>' +
-      '      <input id="search-absensi" class="form-control" style="max-width:280px;" type="search" placeholder="Cari nama, ID, tanggal, status..." />' +
+      '      <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1 1 300px;justify-content:flex-end;">' +
+      '        <select id="absensi-date-filter" class="form-control" style="max-width:190px;">' + dateOptionsHtml + '</select>' +
+      '        <input id="search-absensi" class="form-control" style="max-width:250px;" type="search" placeholder="Cari nama, ID, status..." />' +
+      '      </div>' +
       '    </div>' +
-      '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
       '      <button type="button" class="btn btn-sm ' + (activeAbsensiTab === 'siswa' ? 'btn-primary' : 'btn-outline') + ' btn-absensi-tab" data-atab="siswa">Absensi Siswa (' + siswaAttCount + ')</button>' +
       '      <button type="button" class="btn btn-sm ' + (activeAbsensiTab === 'guru' ? 'btn-primary' : 'btn-outline') + ' btn-absensi-tab" data-atab="guru">Absensi Guru (' + guruAttCount + ')</button>' +
       '    </div>' +
-      '    <div class="table-wrap">' +
-      '      <table class="table">' +
-      '        <thead><tr><th>Tanggal</th><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Jarak</th><th>Catatan</th></tr></thead>' +
-      '        <tbody id="absensi-tbody"></tbody>' +
-      '      </table>' +
-      '    </div>' +
+      '    <div id="absensi-grouped-list" class="stack-md"></div>' +
       '  </section>' +
       '  <section class="card">' +
       '    <h2 class="card-title">Riwayat Koreksi Status</h2>' +
@@ -669,13 +688,16 @@
       '  </section>' +
       '</div>';
 
-    var tbody = document.getElementById('absensi-tbody');
+    var groupedContainer = document.getElementById('absensi-grouped-list');
     var searchInput = document.getElementById('search-absensi');
+    var dateSelect = document.getElementById('absensi-date-filter');
 
     function renderRows(query) {
       var q = String(query || '').trim().toLowerCase();
+      var dateVal = dateSelect.value || 'ALL';
       var filtered = data.attendanceList.filter(function (a) {
         if (a.userRole !== activeAbsensiTab) return false;
+        if (dateVal !== 'ALL' && a.date !== dateVal) return false;
         if (!q) return true;
         return (
           a.userName.toLowerCase().indexOf(q) !== -1 ||
@@ -685,12 +707,29 @@
         );
       });
 
-      tbody.innerHTML = filtered.length
-        ? filtered
+      if (!filtered.length) {
+        groupedContainer.innerHTML = '<p class="muted" style="margin:0;">Tidak ada data yang cocok.</p>';
+        return;
+      }
+
+      var groups = {};
+      var groupDates = [];
+      filtered.forEach(function (r) {
+        var d = r.date || '-';
+        if (!groups[d]) {
+          groups[d] = [];
+          groupDates.push(d);
+        }
+        groups[d].push(r);
+      });
+      groupDates.sort().reverse();
+
+      groupedContainer.innerHTML = groupDates
+        .map(function (d) {
+          var rowsHtml = groups[d]
             .map(function (r) {
               return (
                 '<tr>' +
-                '  <td>' + app.escapeHtml(r.date) + '</td>' +
                 '  <td><strong>' + app.escapeHtml(r.userName) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(r.userId) + '</span></td>' +
                 '  <td><span class="' + statusBadgeClass(r.status) + '">' + app.escapeHtml(r.status) + '</span></td>' +
                 '  <td>' + app.escapeHtml(r.checkInTime || '-') + '</td>' +
@@ -700,15 +739,37 @@
                 '</tr>'
               );
             })
-            .join('')
-        : '<tr><td colspan="7" class="muted">Tidak ada data yang cocok.</td></tr>';
+            .join('');
+
+          return (
+            '<div style="border:1px solid var(--color-border);border-radius:var(--radius-sm);overflow:hidden;">' +
+            '  <div style="background:var(--color-soft);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--color-border);">' +
+            '    <strong>Tanggal: ' + app.escapeHtml(d) + '</strong>' +
+            '    <span class="muted" style="font-size:0.84rem;">' + groups[d].length + ' data</span>' +
+            '  </div>' +
+            '  <div class="table-wrap" style="border:none;border-radius:0;">' +
+            '    <table class="table">' +
+            '      <thead><tr><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Jarak</th><th>Catatan</th></tr></thead>' +
+            '      <tbody>' + rowsHtml + '</tbody>' +
+            '    </table>' +
+            '  </div>' +
+            '</div>'
+          );
+        })
+        .join('');
     }
 
     contentEl.querySelectorAll('.btn-absensi-tab').forEach(function (btn) {
       btn.addEventListener('click', function () {
         renderAbsensi._tab = btn.getAttribute('data-atab');
+        renderAbsensi._date = 'ALL';
         renderAbsensi(contentEl, app, data);
       });
+    });
+
+    dateSelect.addEventListener('change', function () {
+      renderAbsensi._date = dateSelect.value;
+      renderRows(searchInput.value);
     });
 
     renderRows('');
