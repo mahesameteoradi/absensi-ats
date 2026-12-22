@@ -67,24 +67,29 @@
     global.location.hash = '#/login';
   }
 
-  async function handleResetDemo() {
+  async function handleResetDemo(targetDate) {
     if (!currentSession || currentSession.user.role !== 'admin') {
       showToast('Hanya Admin yang dapat mereset data.', 'error');
       return;
     }
+    var d = String(targetDate || '').trim();
     var ok = await showConfirm({
-      title: 'Reset Data Transaksi?',
-      message: 'Seluruh riwayat sesi, absensi, izin, koreksi, SP, dan bukti SPP akan dihapus. Akun pengguna, kata sandi/PIN, dan pengaturan sekolah tetap dipertahankan.',
-      confirmText: 'Ya, Reset Data',
+      title: d ? 'Reset Data Tanggal ' + d + '?' : 'Reset Semua Data Transaksi?',
+      message: d
+        ? 'Sesi, absensi, pengajuan izin, dan koreksi pada tanggal ' + d + ' akan dihapus. Tanggal lain, akun pengguna, dan kata sandi tetap aman.'
+        : 'Seluruh riwayat sesi, absensi, izin, koreksi, SP, dan bukti SPP akan dihapus. Akun pengguna, kata sandi/PIN, dan pengaturan sekolah tetap dipertahankan.',
+      confirmText: d ? 'Ya, Reset Tanggal Ini' : 'Ya, Reset Semua',
       danger: true
     });
     if (!ok) return;
     try {
-      await global.ATS_API.resetDemoData();
+      await global.ATS_API.resetDemoData(d);
       await showResultModal({
         type: 'success',
         title: 'Data Berhasil Direset',
-        message: 'Seluruh data absensi, sesi, izin, SP, dan SPP telah dibersihkan. Akun dan kata sandi tetap aman.'
+        message: d
+          ? 'Data absensi, sesi, dan izin pada tanggal ' + d + ' berhasil dibersihkan.'
+          : 'Seluruh data absensi, sesi, izin, SP, dan SPP telah dibersihkan. Akun dan kata sandi tetap aman.'
       });
       renderRoute();
     } catch (err) {

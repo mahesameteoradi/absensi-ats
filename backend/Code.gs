@@ -314,8 +314,45 @@ function setSettingKey_(key, value) {
   }
 }
 
-function resetTransactionalData_() {
+function resetTransactionalData_(p) {
   var ss = getSs_();
+  var targetDate = p && p.targetDate ? String(p.targetDate).trim() : '';
+
+  if (targetDate) {
+    var dateFilteredSheets = [
+      SHEET_NAMES.SESSIONS,
+      SHEET_NAMES.ATTENDANCE,
+      SHEET_NAMES.LEAVES,
+      SHEET_NAMES.CORRECTIONS
+    ];
+    dateFilteredSheets.forEach(function (name) {
+      var rows = readAll_(name);
+      delete _reqSheetCache[name];
+      var sh = ss.getSheetByName(name);
+      if (!sh) return;
+      var headers = HEADERS[name];
+      var kept = rows.filter(function (r) {
+        return String(r.date || '') !== targetDate;
+      });
+      if (sh.getLastRow() > 1) {
+        sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).clearContent();
+      }
+      if (kept.length) {
+        var matrix = kept.map(function (obj) {
+          return headers.map(function (h) {
+            return obj[h] !== undefined && obj[h] !== null ? obj[h] : '';
+          });
+        });
+        sh.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
+      }
+    });
+    if (targetDate === formatDateISO_(new Date())) {
+      setSettingKey_('activeQrCode', '');
+      setSettingKey_('activeQrExpiresAt', 0);
+    }
+    return true;
+  }
+
   var sheetsToClear = [
     SHEET_NAMES.SESSIONS,
     SHEET_NAMES.ATTENDANCE,
@@ -355,7 +392,7 @@ function dispatchAction_(action, p) {
     case 'ping':
       return { status: 'online', timestamp: new Date().toISOString() };
     case 'resetDemoData':
-      return resetTransactionalData_();
+      return resetTransactionalData_(p);
     case 'login':
       return handleLogin_(p);
     case 'changePin':

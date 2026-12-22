@@ -149,16 +149,28 @@
       return true;
     },
 
-    async resetDemoData() {
+    async resetDemoData(targetDate) {
       var db = loadDb();
-      db.sessions = [];
-      db.attendance = [];
-      db.leaveRequests = [];
-      db.correctionLogs = [];
-      db.spList = [];
-      db.sppPayments = [];
-      db.activeSession = null;
-      db.qrToken = null;
+      var d = String(targetDate || '').trim();
+      if (d) {
+        db.sessions = db.sessions.filter(function (s) { return s.date !== d; });
+        db.attendance = db.attendance.filter(function (a) { return a.date !== d; });
+        db.leaveRequests = db.leaveRequests.filter(function (lr) { return lr.date !== d; });
+        db.correctionLogs = db.correctionLogs.filter(function (c) { return c.date !== d; });
+        if (db.activeSession && db.activeSession.date === d) {
+          db.activeSession = null;
+          db.qrToken = null;
+        }
+      } else {
+        db.sessions = [];
+        db.attendance = [];
+        db.leaveRequests = [];
+        db.correctionLogs = [];
+        db.spList = [];
+        db.sppPayments = [];
+        db.activeSession = null;
+        db.qrToken = null;
+      }
       saveDb(db);
       return true;
     },
@@ -1552,10 +1564,10 @@
     return localApi.logout();
   };
 
-  api.resetDemoData = async function () {
+  api.resetDemoData = async function (targetDate) {
     clearRemoteCache();
-    if (!getBackendUrl()) return localApi.resetDemoData();
-    await callRemote('resetDemoData', {});
+    if (!getBackendUrl()) return localApi.resetDemoData(targetDate);
+    await callRemote('resetDemoData', { targetDate: targetDate || '' });
     return true;
   };
 

@@ -1585,8 +1585,14 @@
       '  </section>' +
       '  <section class="card">' +
       '    <h2 class="card-title">Reset Data Absensi &amp; Transaksi</h2>' +
-      '    <p class="muted">Menghapus seluruh riwayat sesi, absensi, pengajuan izin, koreksi, SP, dan bukti SPP. Akun pengguna, kata sandi/PIN, dan pengaturan sekolah tetap dipertahankan.</p>' +
-      '    <button type="button" id="btn-reset-demo-settings" class="btn btn-danger">Reset Data (Pertahankan Akun)</button>' +
+      '    <p class="muted" style="margin-top:0;">Pilih tanggal tertentu untuk mereset sesi, absensi, dan izin pada hari tersebut saja, atau reset semua data transaksi. Akun pengguna dan kata sandi tetap dipertahankan.</p>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">' +
+      '      <input id="reset-target-date" class="form-control" style="max-width:200px;" type="date" value="' + app.escapeHtml(data.todayDate) + '" />' +
+      '      <button type="button" id="btn-reset-by-date" class="btn btn-outline">Reset Data Tanggal Ini</button>' +
+      '    </div>' +
+      '    <div style="padding-top:12px;border-top:1px solid var(--color-border);">' +
+      '      <button type="button" id="btn-reset-demo-settings" class="btn btn-danger">Reset Semua Data (Pertahankan Akun)</button>' +
+      '    </div>' +
       '  </section>' +
       '</div>';
 
@@ -1702,8 +1708,21 @@
       await refresh();
     });
 
+    document.getElementById('btn-reset-by-date').addEventListener('click', function () {
+      var dateVal = document.getElementById('reset-target-date').value;
+      if (!dateVal) {
+        app.showResultModal({
+          type: 'error',
+          title: 'Tanggal Belum Dipilih',
+          message: 'Pilih tanggal terlebih dahulu sebelum mereset data.'
+        });
+        return;
+      }
+      app.handleResetDemo(dateVal);
+    });
+
     document.getElementById('btn-reset-demo-settings').addEventListener('click', function () {
-      app.handleResetDemo();
+      app.handleResetDemo('');
     });
   }
 
