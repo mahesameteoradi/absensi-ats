@@ -133,13 +133,28 @@
     backdrop.className = 'modal-backdrop';
 
     var programs = Array.isArray(programsList) && programsList.length ? programsList.slice() : ['Tokyo Class'];
-    var currentKelas = isEdit ? String(existingUser.kelas || '').trim() : programs[0];
-    if (currentKelas && programs.indexOf(currentKelas) === -1) {
-      programs.push(currentKelas);
+    var currentKelas = isEdit ? String(existingUser.kelas || '').trim() : '';
+    var kelasParts = currentKelas ? currentKelas.split(/\s*\/\s*/) : [];
+    var currentProg = isEdit ? (kelasParts[0] || programs[0]) : programs[0];
+    var currentBatch = isEdit ? (kelasParts.length > 1 ? kelasParts.slice(1).join(' / ') : '') : 'Batch 1';
+
+    if (currentProg && programs.indexOf(currentProg) === -1) {
+      programs.push(currentProg);
     }
     var programOptionsHtml = programs
       .map(function (p) {
-        return '<option value="' + app.escapeHtml(p) + '"' + (p === currentKelas ? ' selected' : '') + '>' + app.escapeHtml(p) + '</option>';
+        return '<option value="' + app.escapeHtml(p) + '"' + (p === currentProg ? ' selected' : '') + '>' + app.escapeHtml(p) + '</option>';
+      })
+      .join('');
+
+    var batches = ['', 'Batch 1', 'Batch 2', 'Batch 3', 'Batch 4', 'Batch 5'];
+    if (currentBatch && batches.indexOf(currentBatch) === -1) {
+      batches.push(currentBatch);
+    }
+    var batchOptionsHtml = batches
+      .map(function (b) {
+        var label = b ? b : 'Tanpa Batch';
+        return '<option value="' + app.escapeHtml(b) + '"' + (b === currentBatch ? ' selected' : '') + '>' + app.escapeHtml(label) + '</option>';
       })
       .join('');
 
@@ -169,6 +184,10 @@
       '        <label class="form-label" for="u-kelas">Program / Kelas</label>' +
       '        <select id="u-kelas" class="form-control">' + programOptionsHtml + '</select>' +
       '      </div>' +
+      '      <div class="form-group">' +
+      '        <label class="form-label" for="u-batch">Batch</label>' +
+      '        <select id="u-batch" class="form-control">' + batchOptionsHtml + '</select>' +
+      '      </div>' +
       '    </div>' +
       (!isEdit
         ? '<div class="form-group"><label class="form-label" for="u-pin">PIN Awal (6 angka)</label><input id="u-pin" class="form-control" type="text" inputmode="numeric" maxlength="6" value="123456" required /></div>'
@@ -196,12 +215,16 @@
       var errEl = document.getElementById('user-modal-err');
       errEl.style.display = 'none';
       try {
+        var selectedProg = document.getElementById('u-kelas').value.trim();
+        var selectedBatch = document.getElementById('u-batch').value.trim();
+        var combinedKelas = selectedBatch ? (selectedProg + ' / ' + selectedBatch) : selectedProg;
+
         if (isEdit) {
           await global.ATS_API.updateUser({
             id: existingUser.id,
             name: document.getElementById('u-name').value,
             role: document.getElementById('u-role').value,
-            kelas: document.getElementById('u-kelas').value
+            kelas: combinedKelas
           });
           app.showToast('Data akun diperbarui.', 'success');
         } else {
@@ -209,7 +232,7 @@
             id: document.getElementById('u-id').value,
             name: document.getElementById('u-name').value,
             role: document.getElementById('u-role').value,
-            kelas: document.getElementById('u-kelas').value,
+            kelas: combinedKelas,
             pin: document.getElementById('u-pin').value
           });
           app.showToast('Akun baru berhasil dibuat.', 'success');
@@ -1578,7 +1601,7 @@
       '    <h2 class="card-title">Daftar Program / Kelas</h2>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' + programsHtml + '</div>' +
       '    <form id="program-form" style="display:flex;gap:8px;flex-wrap:wrap;">' +
-      '      <input id="new-program-name" class="form-control" style="flex:1 1 200px;" type="text" placeholder="Tambah program baru (misal: Osaka Class)" required />' +
+      '      <input id="new-program-name" class="form-control" style="flex:1 1 200px;" type="text" placeholder="Tambah program baru (misal: Tokyo Class / Batch 1 atau Osaka Class)" required />' +
       '      <button type="submit" class="btn btn-outline">Tambah Program</button>' +
       '    </form>' +
       '  </section>' +
