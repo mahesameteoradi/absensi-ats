@@ -127,10 +127,21 @@
   }
 
   // Modal Tambah / Ubah Pengguna
-  function openUserModal(app, existingUser, onSaved) {
+  function openUserModal(app, existingUser, programsList, onSaved) {
     var isEdit = Boolean(existingUser);
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
+
+    var programs = Array.isArray(programsList) && programsList.length ? programsList.slice() : ['Tokyo Class'];
+    var currentKelas = isEdit ? String(existingUser.kelas || '').trim() : programs[0];
+    if (currentKelas && programs.indexOf(currentKelas) === -1) {
+      programs.push(currentKelas);
+    }
+    var programOptionsHtml = programs
+      .map(function (p) {
+        return '<option value="' + app.escapeHtml(p) + '"' + (p === currentKelas ? ' selected' : '') + '>' + app.escapeHtml(p) + '</option>';
+      })
+      .join('');
 
     backdrop.innerHTML =
       '<div class="modal-card" role="dialog" aria-modal="true">' +
@@ -156,7 +167,7 @@
       '      </div>' +
       '      <div class="form-group">' +
       '        <label class="form-label" for="u-kelas">Program / Kelas</label>' +
-      '        <input id="u-kelas" class="form-control" type="text" value="' + (isEdit ? app.escapeHtml(existingUser.kelas) : 'Tokyo Class') + '" placeholder="Tokyo Class" />' +
+      '        <select id="u-kelas" class="form-control">' + programOptionsHtml + '</select>' +
       '      </div>' +
       '    </div>' +
       (!isEdit
@@ -490,7 +501,7 @@
     });
 
     document.getElementById('btn-add-user').addEventListener('click', function () {
-      openUserModal(app, null, refresh);
+      openUserModal(app, null, data.programs, refresh);
     });
 
     document.getElementById('btn-import-excel').addEventListener('click', function () {
@@ -562,7 +573,7 @@
         var u = data.users.find(function (x) {
           return x.id === uid;
         });
-        if (u) openUserModal(app, u, refresh);
+        if (u) openUserModal(app, u, data.programs, refresh);
       });
     });
 
