@@ -22,6 +22,43 @@
     return 'badge badge-menunggu';
   }
 
+  function parseProgramBatch(kelasStr) {
+    var raw = String(kelasStr || '').trim();
+    if (!raw) return { program: '', batch: '' };
+    var parts = raw.split(/\s*\/\s*/);
+    return {
+      program: parts[0] || '',
+      batch: parts.length > 1 ? parts.slice(1).join(' / ') : ''
+    };
+  }
+
+  function collectProgramBatchOptions(students) {
+    var programs = [];
+    var batches = ['Batch 1', 'Batch 2', 'Batch 3', 'Batch 4', 'Batch 5'];
+    (students || []).forEach(function (st) {
+      var parsed = parseProgramBatch(st.kelas);
+      if (parsed.program && programs.indexOf(parsed.program) === -1) {
+        programs.push(parsed.program);
+      }
+      if (parsed.batch && batches.indexOf(parsed.batch) === -1) {
+        batches.push(parsed.batch);
+      }
+    });
+    return { programs: programs, batches: batches };
+  }
+
+  function matchesProgramBatch(kelasStr, filterProgram, filterBatch) {
+    var parsed = parseProgramBatch(kelasStr);
+    if (filterProgram && filterProgram !== 'ALL' && parsed.program !== filterProgram) {
+      return false;
+    }
+    if (filterBatch && filterBatch !== 'ALL') {
+      if (filterBatch === 'NONE') return !parsed.batch;
+      if (parsed.batch !== filterBatch) return false;
+    }
+    return true;
+  }
+
   function requestBrowserLocation() {
     return new Promise(function (resolve, reject) {
       if (!global.navigator || !global.navigator.geolocation) {
@@ -152,18 +189,49 @@
       ? '<span class="badge badge-alpa">Sesi Ditutup</span>'
       : '<span class="badge badge-menunggu">Belum Dibuka</span>';
 
-    var sudahAbsenCount = data.students.filter(function (st) {
+    var filterProgram = renderBeranda._programFilter || 'ALL';
+    var filterBatch = renderBeranda._batchFilter || 'ALL';
+    var pbOpts = collectProgramBatchOptions(data.students);
+
+    var filteredStudents = data.students
+      .filter(function (st) {
+        return matchesProgramBatch(st.kelas, filterProgram, filterBatch);
+      })
+      .sort(function (a, b) {
+        var ka = String(a.kelas || '').localeCompare(String(b.kelas || ''));
+        if (ka !== 0) return ka;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
+
+    var sudahAbsenCount = filteredStudents.filter(function (st) {
       return st.attendance && st.attendance.status;
     }).length;
-    var belumAbsenCount = data.students.length - sudahAbsenCount;
+    var belumAbsenCount = filteredStudents.length - sudahAbsenCount;
 
-    var studentRows = data.students
+    var programOptionsHtml =
+      '<option value="ALL"' + (filterProgram === 'ALL' ? ' selected' : '') + '>Semua Program / Kelas</option>' +
+      pbOpts.programs
+        .map(function (p) {
+          return '<option value="' + app.escapeHtml(p) + '"' + (p === filterProgram ? ' selected' : '') + '>' + app.escapeHtml(p) + '</option>';
+        })
+        .join('');
+
+    var batchOptionsHtml =
+      '<option value="ALL"' + (filterBatch === 'ALL' ? ' selected' : '') + '>Semua Batch</option>' +
+      '<option value="NONE"' + (filterBatch === 'NONE' ? ' selected' : '') + '>Tanpa Batch</option>' +
+      pbOpts.batches
+        .map(function (b) {
+          return '<option value="' + app.escapeHtml(b) + '"' + (b === filterBatch ? ' selected' : '') + '>' + app.escapeHtml(b) + '</option>';
+        })
+        .join('');
+
+    var studentRows = filteredStudents
       .map(function (st) {
         var att = st.attendance;
         var statusText = att ? att.status : 'Belum Absen';
         return (
           '<tr>' +
-          '  <td><strong>' + app.escapeHtml(st.name) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(st.id) + '</span></td>' +
+          '  <td><strong>' + app.escapeHtml(st.name) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(st.id) + (st.kelas ? ' · ' + app.escapeHtml(st.kelas) : '') + '</span></td>' +
           '  <td><span class="' + statusBadgeClass(statusText) + '">' + app.escapeHtml(statusText) + '</span></td>' +
           '  <td>' + app.escapeHtml(att && att.checkInTime ? att.checkInTime : '-') + '</td>' +
           '  <td><button type="button" class="btn btn-outline btn-sm btn-koreksi" data-sid="' + app.escapeHtml(st.id) + '">Koreksi</button></td>' +
@@ -209,10 +277,20 @@
       '      <h2 class="card-title" style="margin:0;">Daftar Siswa</h2>' +
       '      <span class="muted">Sudah: <strong>' + sudahAbsenCount + '</strong> · Belum: <strong>' + belumAbsenCount + '</strong></span>' +
       '    </div>' +
+      '    <div class="grid-auto" style="margin-bottom:12px;">' +
+      '      <div class="form-group" style="margin:0;">' +
+      '        <label class="form-label" for="guru-program-filter">Filter Program / Kelas</label>' +
+      '        <select id="guru-program-filter" class="form-control">' + programOptionsHtml + '</select>' +
+      '      </div>' +
+      '      <div class="form-group" style="margin:0;">' +
+      '        <label class="form-label" for="guru-batch-filter">Filter Batch</label>' +
+      '        <select id="guru-batch-filter" class="form-control">' + batchOptionsHtml + '</select>' +
+      '      </div>' +
+      '    </div>' +
       '    <div class="table-wrap">' +
       '      <table class="table">' +
       '        <thead><tr><th>Siswa</th><th>Status</th><th>Masuk</th><th>Aksi</th></tr></thead>' +
-      '        <tbody>' + studentRows + '</tbody>' +
+      '        <tbody>' + (studentRows || '<tr><td colspan="4" class="muted">Tidak ada siswa pada filter ini.</td></tr>') + '</tbody>' +
       '      </table>' +
       '    </div>' +
       '  </section>' +
@@ -318,6 +396,16 @@
         }
       });
     }
+
+    document.getElementById('guru-program-filter').addEventListener('change', function (e) {
+      renderBeranda._programFilter = e.target.value;
+      renderBeranda(mainEl, app, session, data, refresh);
+    });
+
+    document.getElementById('guru-batch-filter').addEventListener('change', function (e) {
+      renderBeranda._batchFilter = e.target.value;
+      renderBeranda(mainEl, app, session, data, refresh);
+    });
 
     mainEl.querySelectorAll('.btn-koreksi').forEach(function (btn) {
       btn.addEventListener('click', function () {

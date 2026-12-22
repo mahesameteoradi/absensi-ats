@@ -12,6 +12,66 @@
     return 'badge badge-alpa';
   }
 
+  function parseProgramBatch(kelasStr) {
+    var raw = String(kelasStr || '').trim();
+    if (!raw) return { program: '', batch: '' };
+    var parts = raw.split(/\s*\/\s*/);
+    return {
+      program: parts[0] || '',
+      batch: parts.length > 1 ? parts.slice(1).join(' / ') : ''
+    };
+  }
+
+  function collectProgramBatchOptions(users, programsList) {
+    var programs = Array.isArray(programsList) ? programsList.slice() : ['Tokyo Class'];
+    var batches = ['Batch 1', 'Batch 2', 'Batch 3', 'Batch 4', 'Batch 5'];
+    (users || []).forEach(function (u) {
+      var parsed = parseProgramBatch(u.kelas);
+      if (parsed.program && programs.indexOf(parsed.program) === -1) {
+        programs.push(parsed.program);
+      }
+      if (parsed.batch && batches.indexOf(parsed.batch) === -1) {
+        batches.push(parsed.batch);
+      }
+    });
+    return { programs: programs, batches: batches };
+  }
+
+  function matchesProgramBatch(kelasStr, filterProgram, filterBatch) {
+    var parsed = parseProgramBatch(kelasStr);
+    if (filterProgram && filterProgram !== 'ALL' && parsed.program !== filterProgram) {
+      return false;
+    }
+    if (filterBatch && filterBatch !== 'ALL') {
+      if (filterBatch === 'NONE') return !parsed.batch;
+      if (parsed.batch !== filterBatch) return false;
+    }
+    return true;
+  }
+
+  function buildProgramOptionsHtml(app, programs, selectedProgram) {
+    return (
+      '<option value="ALL"' + (!selectedProgram || selectedProgram === 'ALL' ? ' selected' : '') + '>Semua Program / Kelas</option>' +
+      programs
+        .map(function (p) {
+          return '<option value="' + app.escapeHtml(p) + '"' + (p === selectedProgram ? ' selected' : '') + '>' + app.escapeHtml(p) + '</option>';
+        })
+        .join('')
+    );
+  }
+
+  function buildBatchOptionsHtml(app, batches, selectedBatch) {
+    return (
+      '<option value="ALL"' + (!selectedBatch || selectedBatch === 'ALL' ? ' selected' : '') + '>Semua Batch</option>' +
+      '<option value="NONE"' + (selectedBatch === 'NONE' ? ' selected' : '') + '>Tanpa Batch</option>' +
+      batches
+        .map(function (b) {
+          return '<option value="' + app.escapeHtml(b) + '"' + (b === selectedBatch ? ' selected' : '') + '>' + app.escapeHtml(b) + '</option>';
+        })
+        .join('')
+    );
+  }
+
   function requestBrowserLocation() {
     return new Promise(function (resolve, reject) {
       if (!global.navigator || !global.navigator.geolocation) {
@@ -278,7 +338,7 @@
       });
       var id = String(lower.id || lower.nis || lower.kode || '').trim().toUpperCase();
       var name = String(lower.nama || lower.name || lower['nama lengkap'] || '').trim();
-      var kelas = String(lower.kelas || lower.class || '').trim() || 'XII Perhotelan A';
+      var kelas = String(lower.kelas || lower.class || '').trim() || 'Tokyo Class / Batch 1';
       var pin = String(lower.pin || lower['pin awal'] || '123456').trim() || '123456';
       return { id: id, name: name, kelas: kelas, pin: pin };
     });
@@ -329,8 +389,8 @@
 
     document.getElementById('btn-dl-template').addEventListener('click', function () {
       var sample = [
-        { ID: '2026006', Nama: 'Fajar Nugroho', Kelas: 'XII Perhotelan A', PIN: '123456' },
-        { ID: '2026007', Nama: 'Gita Savitri', Kelas: 'XII Perhotelan A', PIN: '123456' }
+        { ID: '2026006', Nama: 'Fajar Nugroho', Kelas: 'Tokyo Class / Batch 1', PIN: '123456' },
+        { ID: '2026007', Nama: 'Gita Savitri', Kelas: 'Tokyo Class / Batch 2', PIN: '123456' }
       ];
       if (typeof global.XLSX !== 'undefined') {
         var ws = global.XLSX.utils.json_to_sheet(sample);
@@ -338,7 +398,7 @@
         global.XLSX.utils.book_append_sheet(wb, ws, 'Siswa');
         global.XLSX.writeFile(wb, 'template-import-siswa-ats.xlsx');
       } else {
-        var csv = 'ID,Nama,Kelas,PIN\r\n2026006,Fajar Nugroho,XII Perhotelan A,123456\r\n2026007,Gita Savitri,XII Perhotelan A,123456\r\n';
+        var csv = 'ID,Nama,Kelas,PIN\r\n2026006,Fajar Nugroho,Tokyo Class / Batch 1,123456\r\n2026007,Gita Savitri,Tokyo Class / Batch 2,123456\r\n';
         var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
@@ -454,16 +514,27 @@
     });
   }
 
-  // A2 & A3: Kelola Pengguna, Reset PIN, Reset Ikatan HP (terpisah tab Siswa / Guru / Admin)
+  // A2 & A3: Kelola Pengguna, Reset PIN, Reset Ikatan HP (terpisah tab Siswa / Guru / Admin + filter Program & Batch)
   function renderPengguna(contentEl, app, session, data, refresh) {
     var activeRoleTab = renderPengguna._roleTab || 'siswa';
+    var filterProgram = renderPengguna._programFilter || 'ALL';
+    var filterBatch = renderPengguna._batchFilter || 'ALL';
+
+    var pbOpts = collectProgramBatchOptions(data.users, data.programs);
     var siswaCount = data.users.filter(function (u) { return u.role === 'siswa'; }).length;
     var guruCount = data.users.filter(function (u) { return u.role === 'guru'; }).length;
     var adminCount = data.users.filter(function (u) { return u.role === 'admin'; }).length;
 
-    var filteredUsers = data.users.filter(function (u) {
-      return activeRoleTab === 'ALL' || u.role === activeRoleTab;
-    });
+    var filteredUsers = data.users
+      .filter(function (u) {
+        if (activeRoleTab !== 'ALL' && u.role !== activeRoleTab) return false;
+        return matchesProgramBatch(u.kelas, filterProgram, filterBatch);
+      })
+      .sort(function (a, b) {
+        var ka = String(a.kelas || '').localeCompare(String(b.kelas || ''));
+        if (ka !== 0) return ka;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
 
     var rows = filteredUsers
       .map(function (u) {
@@ -502,11 +573,21 @@
       '      <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Akun</button>' +
       '    </div>' +
       '  </div>' +
-      '  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
+      '  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
       '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'siswa' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="siswa">Siswa (' + siswaCount + ')</button>' +
       '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'guru' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="guru">Guru (' + guruCount + ')</button>' +
       '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'admin' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="admin">Admin (' + adminCount + ')</button>' +
       '    <button type="button" class="btn btn-sm ' + (activeRoleTab === 'ALL' ? 'btn-primary' : 'btn-outline') + ' btn-role-tab" data-roletab="ALL">Semua (' + data.users.length + ')</button>' +
+      '  </div>' +
+      '  <div class="grid-auto" style="margin-bottom:14px;">' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="pengguna-program-filter">Filter Program / Kelas</label>' +
+      '      <select id="pengguna-program-filter" class="form-control">' + buildProgramOptionsHtml(app, pbOpts.programs, filterProgram) + '</select>' +
+      '    </div>' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="pengguna-batch-filter">Filter Batch</label>' +
+      '      <select id="pengguna-batch-filter" class="form-control">' + buildBatchOptionsHtml(app, pbOpts.batches, filterBatch) + '</select>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="table-wrap">' +
       '    <table class="table">' +
@@ -521,6 +602,16 @@
         renderPengguna._roleTab = btn.getAttribute('data-roletab');
         renderPengguna(contentEl, app, session, data, refresh);
       });
+    });
+
+    document.getElementById('pengguna-program-filter').addEventListener('change', function (e) {
+      renderPengguna._programFilter = e.target.value;
+      renderPengguna(contentEl, app, session, data, refresh);
+    });
+
+    document.getElementById('pengguna-batch-filter').addEventListener('change', function (e) {
+      renderPengguna._batchFilter = e.target.value;
+      renderPengguna(contentEl, app, session, data, refresh);
     });
 
     document.getElementById('btn-add-user').addEventListener('click', function () {
@@ -918,11 +1009,14 @@
       tab: 'tahunan', // 'tahunan' | 'antrean'
       year: currentYear,
       selectedUserId: null,
-      statusFilter: 'ALL'
+      statusFilter: 'ALL',
+      programFilter: 'ALL',
+      batchFilter: 'ALL'
     });
     if (yearOptions.indexOf(state.year) === -1) {
       state.year = currentYear;
     }
+    var pbOpts = collectProgramBatchOptions(students, data.programs);
 
     function bindSppActions(scopeEl) {
       scopeEl.querySelectorAll('.btn-approve-spp').forEach(function (btn) {
@@ -1119,7 +1213,17 @@
           })
           .join('');
 
-        var studentRows = students
+        var filteredStudents = students
+          .filter(function (stu) {
+            return matchesProgramBatch(stu.kelas, state.programFilter, state.batchFilter);
+          })
+          .sort(function (a, b) {
+            var ka = String(a.kelas || '').localeCompare(String(b.kelas || ''));
+            if (ka !== 0) return ka;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+          });
+
+        var studentRows = filteredStudents
           .map(function (stu) {
             var spps = list.filter(function (s) {
               return String(s.userId) === String(stu.id) && String(s.tahun) === String(state.year);
@@ -1159,10 +1263,20 @@
           '    </div>' +
           '  </div>' +
           tabButtons +
+          '  <div class="grid-auto" style="margin-bottom:12px;">' +
+          '    <div class="form-group" style="margin:0;">' +
+          '      <label class="form-label" for="spp-program-filter">Filter Program / Kelas</label>' +
+          '      <select id="spp-program-filter" class="form-control">' + buildProgramOptionsHtml(app, pbOpts.programs, state.programFilter) + '</select>' +
+          '    </div>' +
+          '    <div class="form-group" style="margin:0;">' +
+          '      <label class="form-label" for="spp-batch-filter">Filter Batch</label>' +
+          '      <select id="spp-batch-filter" class="form-control">' + buildBatchOptionsHtml(app, pbOpts.batches, state.batchFilter) + '</select>' +
+          '    </div>' +
+          '  </div>' +
           '  <div class="table-wrap">' +
           '    <table class="table">' +
           '      <thead><tr><th>ID</th><th>Siswa</th><th>ACC / Lunas</th><th>Menunggu</th><th>Detail</th></tr></thead>' +
-          '      <tbody>' + (studentRows || '<tr><td colspan="5" class="muted">Belum ada data siswa.</td></tr>') + '</tbody>' +
+          '      <tbody>' + (studentRows || '<tr><td colspan="5" class="muted">Belum ada data siswa pada filter ini.</td></tr>') + '</tbody>' +
           '    </table>' +
           '  </div>' +
           '</div>';
@@ -1172,10 +1286,20 @@
           renderMain();
         });
 
+        document.getElementById('spp-program-filter').addEventListener('change', function (e) {
+          state.programFilter = e.target.value;
+          renderMain();
+        });
+
+        document.getElementById('spp-batch-filter').addEventListener('change', function (e) {
+          state.batchFilter = e.target.value;
+          renderMain();
+        });
+
         document.getElementById('btn-dl-spp-csv').addEventListener('click', function () {
           var header = ['ID', 'Nama', 'Program'].concat(monthsOrder);
           var lines = [header.join(',')];
-          students.forEach(function (stu) {
+          filteredStudents.forEach(function (stu) {
             var spps = list.filter(function (s) {
               return String(s.userId) === String(stu.id) && String(s.tahun) === String(state.year);
             });
@@ -1234,9 +1358,10 @@
     renderMain();
   }
 
-  // A6: Rekap Bulanan (pilih bulan & tahun), per orang, saring batas, unduh CSV (tanpa persentase)
+  // A6: Rekap Bulanan (pilih bulan & tahun), per orang, saring Program/Batch/batas, unduh CSV (tanpa persentase)
   async function renderRekap(contentEl, app, data) {
     var defaultMonth = data.currentMonth || data.todayDate.slice(0, 7);
+    var pbOpts = collectProgramBatchOptions(data.users, data.programs);
 
     var studentOptions = data.users
       .filter(function (u) {
@@ -1257,6 +1382,14 @@
       '    <div class="form-group" style="margin:0;">' +
       '      <label class="form-label" for="recap-month">Bulan &amp; Tahun</label>' +
       '      <input id="recap-month" class="form-control" type="month" value="' + defaultMonth + '" />' +
+      '    </div>' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="recap-program-filter">Program / Kelas</label>' +
+      '      <select id="recap-program-filter" class="form-control">' + buildProgramOptionsHtml(app, pbOpts.programs, 'ALL') + '</select>' +
+      '    </div>' +
+      '    <div class="form-group" style="margin:0;">' +
+      '      <label class="form-label" for="recap-batch-filter">Batch</label>' +
+      '      <select id="recap-batch-filter" class="form-control">' + buildBatchOptionsHtml(app, pbOpts.batches, 'ALL') + '</select>' +
       '    </div>' +
       '    <div class="form-group" style="margin:0;">' +
       '      <label class="form-label" for="recap-user">Siswa</label>' +
@@ -1290,10 +1423,20 @@
         userId: document.getElementById('recap-user').value,
         limitFilter: document.getElementById('recap-limit-filter').value
       });
-      currentRecapRows = res.rows;
+      var progVal = document.getElementById('recap-program-filter').value;
+      var batchVal = document.getElementById('recap-batch-filter').value;
+      currentRecapRows = (res.rows || [])
+        .filter(function (r) {
+          return matchesProgramBatch(r.kelas, progVal, batchVal);
+        })
+        .sort(function (a, b) {
+          var ka = String(a.kelas || '').localeCompare(String(b.kelas || ''));
+          if (ka !== 0) return ka;
+          return String(a.name || '').localeCompare(String(b.name || ''));
+        });
       var tbody = document.getElementById('recap-tbody');
-      tbody.innerHTML = res.rows.length
-        ? res.rows
+      tbody.innerHTML = currentRecapRows.length
+        ? currentRecapRows
             .map(function (r) {
               var limitBadges = [];
               if (r.alpaState === 'exceeded') limitBadges.push('<span class="badge badge-alpa">Melebihi Alpa</span>');
@@ -1327,7 +1470,7 @@
         : '<tr><td colspan="10" class="muted">Tidak ada data yang cocok pada bulan ini.</td></tr>';
     }
 
-    ['recap-month', 'recap-user', 'recap-limit-filter'].forEach(function (id) {
+    ['recap-month', 'recap-program-filter', 'recap-batch-filter', 'recap-user', 'recap-limit-filter'].forEach(function (id) {
       document.getElementById(id).addEventListener('change', loadRecap);
     });
 
