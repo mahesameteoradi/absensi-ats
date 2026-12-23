@@ -116,14 +116,20 @@ function jsonOut_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+var APP_TZ = 'Asia/Makassar'; // WITA (UTC+8)
+
 function formatDateISO_(date) {
-  var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
-  return Utilities.formatDate(date, tz, 'yyyy-MM-dd');
+  return Utilities.formatDate(date, APP_TZ, 'yyyy-MM-dd');
 }
 
 function formatTimeHM_(date) {
-  var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
-  return Utilities.formatDate(date, tz, 'HH:mm');
+  return Utilities.formatDate(date, APP_TZ, 'HH:mm');
+}
+
+function parseTimeToMinutes_(hhmm) {
+  var m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
 }
 
 function getSs_() {
@@ -190,16 +196,16 @@ function seedInitialData_() {
 }
 
 function normalizeCellValue_(header, val) {
-  var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
+  var sheetTz = getSs_().getSpreadsheetTimeZone() || APP_TZ;
   if (val instanceof Date && !isNaN(val.getTime())) {
     if (header === 'date' || header === 'tanggal') {
-      return Utilities.formatDate(val, tz, 'yyyy-MM-dd');
+      return Utilities.formatDate(val, sheetTz, 'yyyy-MM-dd');
     }
     if (header === 'checkInTime' || header === 'checkOutTime' || header === 'jamBayar') {
-      return Utilities.formatDate(val, tz, 'HH:mm');
+      return Utilities.formatDate(val, sheetTz, 'HH:mm');
     }
     if (header === 'bulan') {
-      return Utilities.formatDate(val, tz, 'yyyy-MM');
+      return Utilities.formatDate(val, sheetTz, 'yyyy-MM');
     }
     return val.toISOString();
   }
@@ -268,8 +274,8 @@ function sanitizeUser_(u) {
 
 function formatSettingTime_(val, fallback) {
   if (val instanceof Date && !isNaN(val.getTime())) {
-    var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
-    return Utilities.formatDate(val, tz, 'HH:mm');
+    var sheetTz = getSs_().getSpreadsheetTimeZone() || APP_TZ;
+    return Utilities.formatDate(val, sheetTz, 'HH:mm');
   }
   var s = String(val || '').trim();
   var m = s.match(/^(\d{1,2}):(\d{2})/);
@@ -307,10 +313,19 @@ function setSettingKey_(key, value) {
   var found = rows.find(function (r) {
     return String(r.key) === key;
   });
+  var isTimeKey = key === 'jamMasuk' || key === 'batasTerlambat' || key === 'jamPulang';
   if (found) {
-    updateRow_(SHEET_NAMES.SETTINGS, found._row, { key: key, value: value });
+    if (isTimeKey) {
+      var sh = getSs_().getSheetByName(SHEET_NAMES.SETTINGS);
+      sh.getRange(found._row, 2).setNumberFormat('@');
+    }
+    updateRow_(SHEET_NAMES.SETTINGS, found._row, { key: key, value: String(value) });
   } else {
     appendRows_(SHEET_NAMES.SETTINGS, [[key, value]]);
+    if (isTimeKey) {
+      var shNew = getSs_().getSheetByName(SHEET_NAMES.SETTINGS);
+      shNew.getRange(shNew.getLastRow(), 2).setNumberFormat('@');
+    }
   }
 }
 
@@ -659,8 +674,12 @@ function handleSubmitStudentAttendance_(p) {
     } else if (outOfRange) {
       status = 'Alpa';
       noteText = 'Di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m)';
-    } else if (timeStr > settings.batasTerlambat) {
-      status = 'Terlambat';
+    } else {
+      var nowMin = parseTimeToMinutes_(timeStr);
+      var lateMin = parseTimeToMinutes_(settings.batasTerlambat);
+      if (nowMin !== null && lateMin !== null && nowMin > lateMin) {
+        status = 'Terlambat';
+      }
     }
 
     var recObj = {
@@ -827,7 +846,9 @@ function handleTeacherCheckInOut_(p) {
 
   if (p.action === 'masuk') {
     if (existing && existing.checkInTime) throw new Error('Anda sudah Absen Masuk hari ini.');
-    var status = timeStr > settings.batasTerlambat ? 'Terlambat' : 'Hadir';
+    var nowMinT = parseTimeToMinutes_(timeStr);
+    var lateMinT = parseTimeToMinutes_(settings.batasTerlambat);
+    var status = (nowMinT !== null && lateMinT !== null && nowMinT > lateMinT) ? 'Terlambat' : 'Hadir';
     var rec = {
       id: 'ATT-' + todayDate + '-' + p.teacherId,
       sessionId: 'SES-' + todayDate,
@@ -1334,13 +1355,14 @@ function handleGetRecap_(p) {
 }
 
 function handleUpdateSettings_(p) {
-  var lat = Number(p.schoolLat);
-  var lng = Number(p.schoolLng);
-  var radius = Number(p.radiusMeter);
+  var current = getSettingsMap_();
+  var lat = p.schoolLat !== undefined && p.schoolLat !== '' ? Number(p.schoolLat) : current.schoolLat;
+  var lng = p.schoolLng !== undefined && p.schoolLng !== '' ? Number(p.schoolLng) : current.schoolLng;
+  var radius = p.radiusMeter !== undefined && p.radiusMeter !== '' ? Number(p.radiusMeter) : current.radiusMeter;
   var batasAlpa = Number(p.batasAlpa != null ? p.batasAlpa : 2);
   var batasIzin = Number(p.batasIzin != null ? p.batasIzin : 3);
-  if (isNaN(lat) || isNaN(lng)) throw new Error('Koordinat sekolah tidak valid.');
-  if (isNaN(radius) || radius < 10) throw new Error('Radius minimal 10 meter.');
+  if (isNaN(lat) || isNaN(lng)) { lat = -8.670458; lng = 115.212629; }
+  if (isNaN(radius) || radius < 10) { radius = 100; }
   if (isNaN(batasAlpa) || batasAlpa < 1 || isNaN(batasIzin) || batasIzin < 1) {
     throw new Error('Batas Alpa dan Izin minimal 1.');
   }
@@ -1348,9 +1370,9 @@ function handleUpdateSettings_(p) {
   setSettingKey_('schoolLat', Number(lat.toFixed(6)));
   setSettingKey_('schoolLng', Number(lng.toFixed(6)));
   setSettingKey_('radiusMeter', Math.round(radius));
-  setSettingKey_('jamMasuk', String(p.jamMasuk || '08:00'));
-  setSettingKey_('batasTerlambat', String(p.batasTerlambat || '08:15'));
-  setSettingKey_('jamPulang', String(p.jamPulang || '12:00'));
+  setSettingKey_('jamMasuk', formatSettingTime_(p.jamMasuk, '08:00'));
+  setSettingKey_('batasTerlambat', formatSettingTime_(p.batasTerlambat, '08:15'));
+  setSettingKey_('jamPulang', formatSettingTime_(p.jamPulang, '12:00'));
   setSettingKey_('batasAlpa', Math.round(batasAlpa));
   setSettingKey_('batasIzin', Math.round(batasIzin));
   if (Array.isArray(p.hariBelajar) && p.hariBelajar.length) {
