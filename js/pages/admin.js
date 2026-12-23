@@ -251,7 +251,7 @@
       '    </div>' +
       (!isEdit
         ? '<div class="form-group"><label class="form-label" for="u-pin">PIN Awal (6 angka)</label><input id="u-pin" class="form-control" type="text" inputmode="numeric" maxlength="6" value="123456" required /></div>'
-        : '') +
+        : '<p class="muted" style="font-size:0.82rem;margin:0 0 12px;">Hanya kolom yang Anda ubah yang akan diperbarui. PIN, status ganti PIN, dan ikatan HP pengguna tetap aman tidak berubah.</p>') +
       '    <div style="display:flex;gap:8px;justify-content:flex-end;">' +
       '      <button type="button" id="btn-cancel-user" class="btn btn-outline">Batal</button>' +
       '      <button type="submit" class="btn btn-primary">Simpan</button>' +
@@ -280,13 +280,25 @@
         var combinedKelas = selectedBatch ? (selectedProg + ' / ' + selectedBatch) : selectedProg;
 
         if (isEdit) {
-          await global.ATS_API.updateUser({
-            id: existingUser.id,
-            name: document.getElementById('u-name').value,
-            role: document.getElementById('u-role').value,
-            kelas: combinedKelas
-          });
-          app.showToast('Data akun diperbarui.', 'success');
+          var updatePayload = { id: existingUser.id };
+          var newName = document.getElementById('u-name').value.trim();
+          var newRole = document.getElementById('u-role').value;
+          if (newName !== String(existingUser.name || '').trim()) {
+            updatePayload.name = newName;
+          }
+          if (newRole !== String(existingUser.role || '')) {
+            updatePayload.role = newRole;
+          }
+          if (combinedKelas !== String(existingUser.kelas || '').trim()) {
+            updatePayload.kelas = combinedKelas;
+          }
+          if (Object.keys(updatePayload).length === 1) {
+            closeModal();
+            app.showToast('Tidak ada perubahan data.', 'info');
+            return;
+          }
+          await global.ATS_API.updateUser(updatePayload);
+          app.showToast('Data akun diperbarui tanpa mengubah PIN/HP.', 'success');
         } else {
           await global.ATS_API.createUser({
             id: document.getElementById('u-id').value,
