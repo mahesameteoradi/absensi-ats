@@ -756,7 +756,7 @@
   }
 
   // A4 & A8: Data Absensi dengan Pencarian, Filter & Pengelompokan Tanggal (terpisah Siswa & Guru)
-  function renderAbsensi(contentEl, app, data) {
+  function renderAbsensi(contentEl, app, session, data, refresh) {
     var activeAbsensiTab = renderAbsensi._tab || 'siswa';
     var selectedDate = renderAbsensi._date || 'ALL';
     var siswaAttCount = data.attendanceList.filter(function (a) { return a.userRole === 'siswa'; }).length;
@@ -863,8 +863,13 @@
 
       groupedContainer.innerHTML = groupDates
         .map(function (d) {
+          var lateItems = groups[d].filter(function (x) { return x.status === 'Terlambat'; });
           var rowsHtml = groups[d]
             .map(function (r) {
+              var aksiHtml =
+                r.status === 'Terlambat'
+                  ? '<button type="button" class="btn btn-primary btn-sm btn-fix-hadir" data-uid="' + app.escapeHtml(r.userId) + '" data-date="' + app.escapeHtml(r.date) + '" data-name="' + app.escapeHtml(r.userName) + '">Ubah ke Hadir</button>'
+                  : '<span class="muted">-</span>';
               return (
                 '<tr>' +
                 '  <td><strong>' + app.escapeHtml(r.userName) + '</strong><br /><span class="muted" style="font-size:0.8rem;">' + app.escapeHtml(r.userId) + '</span></td>' +
@@ -872,6 +877,7 @@
                 '  <td>' + app.escapeHtml(r.checkInTime || '-') + '</td>' +
                 '  <td>' + app.escapeHtml(r.checkOutTime || '-') + '</td>' +
                 '  <td>' + app.escapeHtml(r.note || '-') + '</td>' +
+                '  <td>' + aksiHtml + '</td>' +
                 '</tr>'
               );
             })
@@ -879,13 +885,15 @@
 
           return (
             '<div style="border:1px solid var(--color-border);border-radius:var(--radius-sm);overflow:hidden;">' +
-            '  <div style="background:var(--color-soft);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--color-border);">' +
-            '    <strong>Tanggal: ' + app.escapeHtml(d) + '</strong>' +
-            '    <span class="muted" style="font-size:0.84rem;">' + groups[d].length + ' data</span>' +
+            '  <div style="background:var(--color-soft);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--color-border);">' +
+            '    <div><strong>Tanggal: ' + app.escapeHtml(d) + '</strong> · <span class="muted" style="font-size:0.84rem;">' + groups[d].length + ' data</span></div>' +
+            (lateItems.length
+              ? '<button type="button" class="btn btn-outline btn-sm btn-fix-all-hadir-date" data-date="' + app.escapeHtml(d) + '">Ubah Semua Terlambat &rarr; Hadir (' + lateItems.length + ')</button>'
+              : '') +
             '  </div>' +
             '  <div class="table-wrap" style="border:none;border-radius:0;">' +
             '    <table class="table">' +
-            '      <thead><tr><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Catatan</th></tr></thead>' +
+            '      <thead><tr><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Catatan</th><th>Aksi</th></tr></thead>' +
             '      <tbody>' + rowsHtml + '</tbody>' +
             '    </table>' +
             '  </div>' +
@@ -893,13 +901,88 @@
           );
         })
         .join('');
+
+      groupedContainer.querySelectorAll('.btn-fix-hadir').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var uid = btn.getAttribute('data-uid');
+          var dt = btn.getAttribute('data-date');
+          var uname = btn.getAttribute('data-name');
+          var ok = await app.showConfirm({
+            title: 'Ubah Status ke Hadir?',
+            message: 'Status ' + uname + ' (' + uid + ') pada tanggal ' + dt + ' akan diubah dari Terlambat menjadi Hadir.',
+            confirmText: 'Ya, Ubah ke Hadir'
+          });
+          if (!ok) return;
+          btn.disabled = true;
+          try {
+            await global.ATS_API.correctStudentStatus({
+              teacherId: session.user.id,
+              studentId: uid,
+              date: dt,
+              newStatus: 'Hadir',
+              reason: 'Hadir tepat waktu (koreksi Admin)'
+            });
+            app.showToast('Status ' + uname + ' diubah ke Hadir.', 'success');
+            await refresh();
+          } catch (err) {
+            btn.disabled = false;
+            await app.showResultModal({
+              type: 'error',
+              title: 'Gagal Mengubah Status',
+              message: err.message || 'Gagal mengubah status.'
+            });
+          }
+        });
+      });
+
+      groupedContainer.querySelectorAll('.btn-fix-all-hadir-date').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var dt = btn.getAttribute('data-date');
+          var targets = (groups[dt] || []).filter(function (x) { return x.status === 'Terlambat'; });
+          if (!targets.length) return;
+          var ok = await app.showConfirm({
+            title: 'Ubah Semua Terlambat ke Hadir?',
+            message: 'Sebanyak ' + targets.length + ' akun berstatus Terlambat pada tanggal ' + dt + ' akan diubah menjadi Hadir.',
+            confirmText: 'Ya, Ubah Semua (' + targets.length + ')'
+          });
+          if (!ok) return;
+          btn.disabled = true;
+          btn.textContent = 'Memproses...';
+          var doneCount = 0;
+          try {
+            for (var i = 0; i < targets.length; i++) {
+              await global.ATS_API.correctStudentStatus({
+                teacherId: session.user.id,
+                studentId: targets[i].userId,
+                date: dt,
+                newStatus: 'Hadir',
+                reason: 'Hadir tepat waktu (koreksi massal Admin)'
+              });
+              doneCount++;
+            }
+            await app.showResultModal({
+              type: 'success',
+              title: 'Status Diperbarui',
+              message: doneCount + ' akun pada tanggal ' + dt + ' berhasil diubah dari Terlambat menjadi Hadir.'
+            });
+            await refresh();
+          } catch (err) {
+            await app.showResultModal({
+              type: 'error',
+              title: 'Sebagian Gagal Diubah',
+              message: 'Berhasil: ' + doneCount + '. Error: ' + (err.message || 'Gagal memperbarui.')
+            });
+            await refresh();
+          }
+        });
+      });
     }
 
     contentEl.querySelectorAll('.btn-absensi-tab').forEach(function (btn) {
       btn.addEventListener('click', function () {
         renderAbsensi._tab = btn.getAttribute('data-atab');
         renderAbsensi._date = 'ALL';
-        renderAbsensi(contentEl, app, data);
+        renderAbsensi(contentEl, app, session, data, refresh);
       });
     });
 
@@ -1963,7 +2046,7 @@
       } else if (activeItem.key === 'pengguna') {
         renderPengguna(bodyEl, app, session, data, loadAndRender);
       } else if (activeItem.key === 'absensi') {
-        renderAbsensi(bodyEl, app, data);
+        renderAbsensi(bodyEl, app, session, data, loadAndRender);
       } else if (activeItem.key === 'izin') {
         renderIzin(bodyEl, app, session, data, loadAndRender);
       } else if (activeItem.key === 'spp') {
