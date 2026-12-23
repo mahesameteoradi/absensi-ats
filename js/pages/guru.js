@@ -300,14 +300,13 @@
       var btn = document.getElementById(action === 'masuk' ? 'btn-guru-masuk' : 'btn-guru-pulang');
       btn.disabled = true;
       var orig = btn.textContent;
-      btn.textContent = 'Meminta GPS...';
+      btn.textContent = 'Memproses...';
       try {
-        var loc = await app.getBrowserLocation();
         var res = await global.ATS_API.teacherCheckInOut({
           teacherId: session.user.id,
           action: action,
-          lat: loc.lat,
-          lng: loc.lng
+          lat: 0,
+          lng: 0
         });
         await app.showResultModal({
           type: 'success',
@@ -382,8 +381,7 @@
               totalAlpa +
               ' siswa (belum absen: ' +
               res.alpaCount +
-              ', di luar jangkauan/lainnya: ' +
-              existingAlpa +
+              (existingAlpa ? ', lainnya: ' + existingAlpa : '') +
               ').'
           });
           await refresh();

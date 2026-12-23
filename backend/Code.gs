@@ -627,19 +627,14 @@ function handleSubmitStudentAttendance_(p) {
     throw new Error('Perangkat tidak cocok dengan HP terikat (' + user.boundDeviceId + ').');
   }
 
-  var distanceMeter = 18;
+  var distanceMeter = 0;
   var outOfRange = false;
   if (!demo) {
-    if (!p.qrPayload) throw new Error('Silakan pindai QR terlebih dahulu (atau gunakan Simulasi pindai QR).');
+    if (!p.qrPayload) throw new Error('Silakan pindai QR terlebih dahulu.');
     if (p.qrPayload !== 'SIMULASI_QR_VALID') {
       if (!settings.activeQrCode || String(p.qrPayload) !== settings.activeQrCode || Date.now() > settings.activeQrExpiresAt) {
         throw new Error('QR tidak valid atau sudah kedaluwarsa. Pindai QR terbaru di layar Guru.');
       }
-    }
-    if (typeof p.lat !== 'number' || typeof p.lng !== 'number') throw new Error('Lokasi GPS tidak tersedia.');
-    distanceMeter = calcDistanceMeter_(p.lat, p.lng, settings.schoolLat, settings.schoolLng);
-    if (distanceMeter > settings.radiusMeter) {
-      outOfRange = true;
     }
   }
 
@@ -688,12 +683,10 @@ function handleSubmitStudentAttendance_(p) {
       ]]);
     }
     return {
-      message: outOfRange
-        ? 'Jam masuk tercatat pukul ' + recTime + ', namun status otomatis Alpa karena di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m).'
-        : 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
+      message: 'Absen Masuk berhasil (' + status + ') pada pukul ' + recTime + '.',
       record: recObj,
-      distanceMeter: distanceMeter,
-      outOfRange: outOfRange
+      distanceMeter: 0,
+      outOfRange: false
     };
   }
 
@@ -825,8 +818,7 @@ function handleTeacherCheckInOut_(p) {
   var todayDate = formatDateISO_(now);
   var timeStr = formatTimeHM_(now);
   var settings = getSettingsMap_();
-  if (typeof p.lat !== 'number' || typeof p.lng !== 'number') throw new Error('Lokasi GPS tidak tersedia.');
-  var dist = calcDistanceMeter_(p.lat, p.lng, settings.schoolLat, settings.schoolLng);
+  var dist = 0;
 
   var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
   var existing = attendance.find(function (a) {
@@ -849,7 +841,7 @@ function handleTeacherCheckInOut_(p) {
     };
     if (existing) updateRow_(SHEET_NAMES.ATTENDANCE, existing._row, rec);
     else appendRows_(SHEET_NAMES.ATTENDANCE, [[rec.id, rec.sessionId, rec.date, rec.userId, rec.status, rec.checkInTime, '', dist, '']]);
-    return { message: 'Absen Masuk guru tercatat (' + status + '). Jarak: ' + dist + ' m.', record: rec };
+    return { message: 'Absen Masuk guru tercatat (' + status + ') pukul ' + timeStr + '.', record: rec };
   }
 
   if (p.action === 'pulang') {

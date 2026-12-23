@@ -526,21 +526,6 @@
             );
           }
         }
-
-        if (typeof payload.lat !== 'number' || typeof payload.lng !== 'number') {
-          throw new Error('Lokasi GPS tidak tersedia.');
-        }
-
-        distanceMeter = this.calculateDistanceMeter(
-          payload.lat,
-          payload.lng,
-          settings.schoolLat,
-          settings.schoolLng
-        );
-
-        if (distanceMeter > settings.radiusMeter) {
-          outOfRange = true;
-        }
       }
 
       var existingIdx = db.attendance.findIndex(function (a) {
@@ -587,12 +572,10 @@
         }
         saveDb(db);
         return {
-          message: outOfRange
-            ? 'Jam masuk tercatat pukul ' + recordedTime + ', namun status otomatis Alpa karena di luar jangkauan (' + distanceMeter + ' m > ' + settings.radiusMeter + ' m).'
-            : 'Absen Masuk berhasil (' + status + '). Jarak: ' + distanceMeter + ' m.',
+          message: 'Absen Masuk berhasil (' + status + ') pada pukul ' + recordedTime + '.',
           record: record,
-          distanceMeter: distanceMeter,
-          outOfRange: outOfRange
+          distanceMeter: 0,
+          outOfRange: false
         };
       }
 
@@ -774,17 +757,7 @@
         ':' +
         String(now.getMinutes()).padStart(2, '0');
       var settings = db.settings;
-
-      if (typeof payload.lat !== 'number' || typeof payload.lng !== 'number') {
-        throw new Error('Lokasi GPS tidak tersedia.');
-      }
-
-      var dist = this.calculateDistanceMeter(
-        payload.lat,
-        payload.lng,
-        settings.schoolLat,
-        settings.schoolLng
-      );
+      var dist = 0;
 
       var idx = db.attendance.findIndex(function (a) {
         return a.userId === payload.teacherId && a.date === todayDate;
@@ -810,7 +783,7 @@
         else db.attendance.push(rec);
         saveDb(db);
         return {
-          message: 'Absen Masuk guru tercatat (' + status + '). Jarak: ' + dist + ' m.',
+          message: 'Absen Masuk guru tercatat (' + status + ') pukul ' + timeStr + '.',
           record: rec
         };
       }

@@ -268,27 +268,19 @@
       var btn = document.getElementById(action === 'masuk' ? 'btn-absen-masuk' : 'btn-absen-pulang');
       btn.disabled = true;
       var origText = btn.textContent;
-      btn.textContent = 'Meminta GPS...';
+      btn.textContent = 'Memproses...';
       try {
-        var loc = await app.getBrowserLocation();
-        var dist = global.ATS_API.calculateDistanceMeter(
-          loc.lat,
-          loc.lng,
-          settings.schoolLat,
-          settings.schoolLng
-        );
-        lastLocationInfo = { lat: loc.lat, lng: loc.lng, distance: dist };
         var res = await global.ATS_API.submitStudentAttendance({
           userId: session.user.id,
           action: action,
           qrPayload: scannedQrPayload,
-          lat: loc.lat,
-          lng: loc.lng
+          lat: 0,
+          lng: 0
         });
         scannedQrPayload = '';
         await app.showResultModal({
-          type: res.outOfRange ? 'error' : 'success',
-          title: res.outOfRange ? 'Tercatat Alpa (Di Luar Jangkauan)' : 'Absensi Berhasil',
+          type: 'success',
+          title: 'Absensi Berhasil',
           message: res.message
         });
         await refresh();

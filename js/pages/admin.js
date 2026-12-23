@@ -1691,27 +1691,10 @@
     contentEl.innerHTML =
       '<div class="stack-md">' +
       '  <section class="card">' +
-      '    <h2 class="card-title">Pengaturan Lokasi, Jam, &amp; Batas Bulanan</h2>' +
+      '    <h2 class="card-title">Pengaturan Jam &amp; Batas Bulanan</h2>' +
       '    <div id="settings-err" class="alert alert-error" style="display:none;"></div>' +
       '    <form id="settings-form">' +
       '      <div class="grid-auto">' +
-      '        <div class="form-group">' +
-      '          <label class="form-label" for="set-lat">Latitude Sekolah</label>' +
-      '          <input id="set-lat" class="form-control" type="number" step="any" value="' + s.schoolLat + '" required />' +
-      '        </div>' +
-      '        <div class="form-group">' +
-      '          <label class="form-label" for="set-lng">Longitude Sekolah</label>' +
-      '          <input id="set-lng" class="form-control" type="number" step="any" value="' + s.schoolLng + '" required />' +
-      '        </div>' +
-      '      </div>' +
-      '      <div style="margin-bottom:16px;">' +
-      '        <button type="button" id="btn-use-current-loc" class="btn btn-outline btn-sm">Gunakan lokasi saat ini sebagai titik sekolah</button>' +
-      '      </div>' +
-      '      <div class="grid-auto">' +
-      '        <div class="form-group">' +
-      '          <label class="form-label" for="set-radius">Radius Maksimal (meter)</label>' +
-      '          <input id="set-radius" class="form-control" type="number" min="10" value="' + s.radiusMeter + '" required />' +
-      '        </div>' +
       '        <div class="form-group">' +
       '          <label class="form-label" for="set-masuk">Jam Masuk</label>' +
       '          <input id="set-masuk" class="form-control" type="time" value="' + app.escapeHtml(jamMasukVal) + '" required />' +
@@ -1773,31 +1756,6 @@
       '  </section>' +
       '</div>';
 
-    document.getElementById('btn-use-current-loc').addEventListener('click', async function () {
-      var btn = document.getElementById('btn-use-current-loc');
-      btn.disabled = true;
-      btn.textContent = 'Mengambil GPS...';
-      try {
-        var loc = await app.getBrowserLocation();
-        document.getElementById('set-lat').value = loc.lat.toFixed(6);
-        document.getElementById('set-lng').value = loc.lng.toFixed(6);
-        await app.showResultModal({
-          type: 'success',
-          title: 'Lokasi Berhasil Diambil',
-          message: 'Koordinat saat ini (' + loc.lat.toFixed(6) + ', ' + loc.lng.toFixed(6) + ') sudah diisikan. Klik Simpan Pengaturan untuk menyimpan.'
-        });
-      } catch (err) {
-        await app.showResultModal({
-          type: 'error',
-          title: 'Gagal Mengambil Lokasi',
-          message: err.message || 'Gagal mengambil lokasi.'
-        });
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Gunakan lokasi saat ini sebagai titik sekolah';
-      }
-    });
-
     document.getElementById('settings-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var errEl = document.getElementById('settings-err');
@@ -1808,9 +1766,9 @@
       });
       try {
         await global.ATS_API.updateSettings({
-          schoolLat: document.getElementById('set-lat').value,
-          schoolLng: document.getElementById('set-lng').value,
-          radiusMeter: document.getElementById('set-radius').value,
+          schoolLat: s.schoolLat,
+          schoolLng: s.schoolLng,
+          radiusMeter: s.radiusMeter,
           jamMasuk: document.getElementById('set-masuk').value,
           batasTerlambat: document.getElementById('set-terlambat').value,
           jamPulang: document.getElementById('set-pulang').value,
@@ -1821,7 +1779,7 @@
         await app.showResultModal({
           type: 'success',
           title: 'Pengaturan Tersimpan',
-          message: 'Lokasi sekolah, radius, jam absensi, dan batas bulanan berhasil disimpan.'
+          message: 'Jam absensi, hari belajar, dan batas bulanan berhasil disimpan.'
         });
         await refresh();
       } catch (err) {
