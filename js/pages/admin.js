@@ -859,7 +859,6 @@
                 '  <td><span class="' + statusBadgeClass(r.status) + '">' + app.escapeHtml(r.status) + '</span></td>' +
                 '  <td>' + app.escapeHtml(r.checkInTime || '-') + '</td>' +
                 '  <td>' + app.escapeHtml(r.checkOutTime || '-') + '</td>' +
-                '  <td>' + (r.distanceMeter != null ? r.distanceMeter + ' m' : '-') + '</td>' +
                 '  <td>' + app.escapeHtml(r.note || '-') + '</td>' +
                 '</tr>'
               );
@@ -874,7 +873,7 @@
             '  </div>' +
             '  <div class="table-wrap" style="border:none;border-radius:0;">' +
             '    <table class="table">' +
-            '      <thead><tr><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Jarak</th><th>Catatan</th></tr></thead>' +
+            '      <thead><tr><th>ID / Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Catatan</th></tr></thead>' +
             '      <tbody>' + rowsHtml + '</tbody>' +
             '    </table>' +
             '  </div>' +

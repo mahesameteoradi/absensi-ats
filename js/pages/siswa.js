@@ -114,14 +114,6 @@
         ')</span>'
       : '<span class="badge badge-menunggu">Belum Pindai QR</span>';
 
-    var locationText = lastLocationInfo
-      ? 'Jarak ke sekolah: <strong>' +
-        lastLocationInfo.distance +
-        ' m</strong> (batas ' +
-        settings.radiusMeter +
-        ' m)'
-      : 'Lokasi diminta saat Anda menekan tombol Absen Masuk / Pulang.';
-
     mainEl.innerHTML =
       '<div class="stack-md">' +
       // S1: Status Hari Ini
@@ -147,13 +139,12 @@
       '        </div>' +
       '      </div>' +
       '    </div>' +
-      '    <p id="siswa-loc-info" class="muted" style="margin:12px 0 0;font-size:0.86rem;">' + locationText + '</p>' +
       '  </section>' +
 
       // S2: QR & Tombol Absen Besar
       '  <section class="card card-interactive">' +
       '    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
-      '      <h2 class="card-title" style="margin:0;">Absen QR + GPS</h2>' +
+      '      <h2 class="card-title" style="margin:0;">Absen QR</h2>' +
       qrStatusHtml +
       '    </div>' +
       '    <div style="margin-bottom:14px;">' +
@@ -309,7 +300,6 @@
           '  <td><span class="' + statusBadgeClass(r.status) + '">' + app.escapeHtml(r.status) + '</span></td>' +
           '  <td>' + app.escapeHtml(r.checkInTime || '-') + '</td>' +
           '  <td>' + app.escapeHtml(r.checkOutTime || '-') + '</td>' +
-          '  <td>' + (r.distanceMeter != null ? r.distanceMeter + ' m' : '-') + '</td>' +
           '  <td>' + app.escapeHtml(r.note || '-') + '</td>' +
           '</tr>'
         );
@@ -321,8 +311,8 @@
       '  <h2 class="card-title">Riwayat Kehadiran</h2>' +
       '  <div class="table-wrap">' +
       '    <table class="table">' +
-      '      <thead><tr><th>Tanggal</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Jarak</th><th>Catatan</th></tr></thead>' +
-      '      <tbody>' + (rows || '<tr><td colspan="6" class="muted">Belum ada data kehadiran.</td></tr>') + '</tbody>' +
+      '      <thead><tr><th>Tanggal</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Catatan</th></tr></thead>' +
+      '      <tbody>' + (rows || '<tr><td colspan="5" class="muted">Belum ada data kehadiran.</td></tr>') + '</tbody>' +
       '    </table>' +
       '  </div>' +
       '</div>';
