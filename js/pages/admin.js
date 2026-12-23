@@ -7,7 +7,7 @@
   function statusBadgeClass(status) {
     var s = String(status || '').toLowerCase();
     if (s === 'hadir' || s === 'disetujui' || s === 'aktif') return 'badge badge-hadir';
-    if (s === 'terlambat' || s === 'menunggu') return 'badge badge-terlambat';
+    if (s === 'terlambat' || s.indexOf('menunggu') !== -1) return 'badge badge-terlambat';
     if (s === 'izin' || s === 'sakit') return 'badge badge-izin';
     return 'badge badge-alpa';
   }

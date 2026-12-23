@@ -776,6 +776,28 @@ function handleSubmitLeaveRequest_(p) {
   appendRows_(SHEET_NAMES.LEAVES, [[
     id, p.userId, date, type, reason, p.proofName || '', proofUrl, 'Menunggu', createdAt, '', ''
   ]]);
+
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var existingAtt = attendance.find(function (a) {
+    return String(a.userId) === String(p.userId) && String(a.date) === date;
+  });
+  if (!existingAtt) {
+    appendRows_(SHEET_NAMES.ATTENDANCE, [[
+      'ATT-' + date + '-' + p.userId,
+      'SES-' + date,
+      date,
+      p.userId,
+      'Menunggu Persetujuan',
+      '',
+      '',
+      '',
+      'Menunggu persetujuan admin (' + type + '): ' + reason
+    ]]);
+  } else if (String(existingAtt.status) === 'Alpa') {
+    existingAtt.status = 'Menunggu Persetujuan';
+    existingAtt.note = 'Menunggu persetujuan admin (' + type + '): ' + reason;
+    updateRow_(SHEET_NAMES.ATTENDANCE, existingAtt._row, existingAtt);
+  }
   return { id: id, status: 'Menunggu' };
 }
 
@@ -982,7 +1004,10 @@ function handleCloseSession_(p) {
       var approved = leaves.find(function (lr) {
         return String(lr.userId) === String(stu.id) && String(lr.date) === todayDate && String(lr.status) === 'Disetujui';
       });
-      var finalStatus = approved ? String(approved.type) : 'Alpa';
+      var pendingLeave = !approved ? leaves.find(function (lr) {
+        return String(lr.userId) === String(stu.id) && String(lr.date) === todayDate && String(lr.status) === 'Menunggu';
+      }) : null;
+      var finalStatus = approved ? String(approved.type) : (pendingLeave ? 'Menunggu Persetujuan' : 'Alpa');
       if (finalStatus === 'Alpa') alpaCount++;
       rowsToAdd.push([
         'ATT-' + todayDate + '-' + stu.id,
@@ -993,7 +1018,9 @@ function handleCloseSession_(p) {
         '',
         '',
         '',
-        approved ? 'Otomatis dari izin disetujui' : 'Otomatis Alpa saat tutup sesi'
+        approved
+          ? 'Otomatis dari izin disetujui'
+          : (pendingLeave ? 'Menunggu persetujuan admin (' + pendingLeave.type + '): ' + pendingLeave.reason : 'Otomatis Alpa saat tutup sesi')
       ]);
     }
   });
@@ -1268,19 +1295,35 @@ function handleReviewLeaveRequest_(p) {
   req.reviewedAt = new Date().toISOString();
   updateRow_(SHEET_NAMES.LEAVES, req._row, req);
 
+  var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
+  var existingAtt = attendance.find(function (a) {
+    return String(a.userId) === String(req.userId) && String(a.date) === String(req.date);
+  });
+
   if (p.status === 'Disetujui') {
-    var attendance = readAll_(SHEET_NAMES.ATTENDANCE);
-    var existingAtt = attendance.find(function (a) {
-      return String(a.userId) === String(req.userId) && String(a.date) === String(req.date);
-    });
     if (!existingAtt) {
       appendRows_(SHEET_NAMES.ATTENDANCE, [[
         'ATT-' + req.date + '-' + req.userId, 'SES-' + req.date, req.date, req.userId,
         req.type, '', '', '', 'Izin disetujui: ' + req.reason
       ]]);
-    } else if (String(existingAtt.status) === 'Alpa') {
+    } else if (String(existingAtt.status) === 'Alpa' || String(existingAtt.status) === 'Menunggu Persetujuan') {
       existingAtt.status = req.type;
-      existingAtt.note = 'Izin disetujui (menggantikan Alpa): ' + req.reason;
+      existingAtt.note = 'Izin disetujui: ' + req.reason;
+      updateRow_(SHEET_NAMES.ATTENDANCE, existingAtt._row, existingAtt);
+    }
+  } else if (p.status === 'Ditolak') {
+    if (!existingAtt) {
+      appendRows_(SHEET_NAMES.ATTENDANCE, [[
+        'ATT-' + req.date + '-' + req.userId, 'SES-' + req.date, req.date, req.userId,
+        'Alpa', '', '', '', 'Izin ditolak: ' + req.reason
+      ]]);
+    } else if (
+      String(existingAtt.status) === 'Menunggu Persetujuan' ||
+      String(existingAtt.status) === 'Izin' ||
+      String(existingAtt.status) === 'Sakit'
+    ) {
+      existingAtt.status = 'Alpa';
+      existingAtt.note = 'Izin ditolak: ' + req.reason;
       updateRow_(SHEET_NAMES.ATTENDANCE, existingAtt._row, existingAtt);
     }
   }

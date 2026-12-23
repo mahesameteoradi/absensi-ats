@@ -626,6 +626,27 @@
       };
 
       db.leaveRequests.unshift(newReq);
+
+      var attIdx = db.attendance.findIndex(function (a) {
+        return a.userId === payload.userId && a.date === date;
+      });
+      if (attIdx === -1) {
+        db.attendance.push({
+          id: 'ATT-' + date + '-' + payload.userId,
+          sessionId: 'SES-' + date,
+          date: date,
+          userId: payload.userId,
+          status: 'Menunggu Persetujuan',
+          checkInTime: null,
+          checkOutTime: null,
+          distanceMeter: null,
+          note: 'Menunggu persetujuan admin (' + type + '): ' + reason
+        });
+      } else if (db.attendance[attIdx].status === 'Alpa') {
+        db.attendance[attIdx].status = 'Menunggu Persetujuan';
+        db.attendance[attIdx].note = 'Menunggu persetujuan admin (' + type + '): ' + reason;
+      }
+
       saveDb(db);
       return newReq;
     },
@@ -926,7 +947,12 @@
           var approvedLeave = db.leaveRequests.find(function (lr) {
             return lr.userId === stu.id && lr.date === todayDate && lr.status === 'Disetujui';
           });
-          var finalStatus = approvedLeave ? approvedLeave.type : 'Alpa';
+          var pendingLeave = !approvedLeave
+            ? db.leaveRequests.find(function (lr) {
+                return lr.userId === stu.id && lr.date === todayDate && lr.status === 'Menunggu';
+              })
+            : null;
+          var finalStatus = approvedLeave ? approvedLeave.type : (pendingLeave ? 'Menunggu Persetujuan' : 'Alpa');
           if (finalStatus === 'Alpa') alpaCount++;
           db.attendance.push({
             id: 'ATT-' + todayDate + '-' + stu.id,
@@ -937,7 +963,9 @@
             checkInTime: null,
             checkOutTime: null,
             distanceMeter: null,
-            note: approvedLeave ? 'Otomatis dari izin disetujui' : 'Otomatis Alpa saat tutup sesi'
+            note: approvedLeave
+              ? 'Otomatis dari izin disetujui'
+              : (pendingLeave ? 'Menunggu persetujuan admin (' + pendingLeave.type + '): ' + pendingLeave.reason : 'Otomatis Alpa saat tutup sesi')
           });
         }
       });
@@ -1293,11 +1321,11 @@
       req.reviewedBy = payload.reviewerId;
       req.reviewedAt = new Date().toISOString();
 
-      // Jika disetujui, catat ke absensi tanggal tersebut (atau ubah Alpa menjadi Izin/Sakit jika sesi sudah ditutup)
+      var idx = db.attendance.findIndex(function (a) {
+        return a.userId === req.userId && a.date === req.date;
+      });
+
       if (payload.status === 'Disetujui') {
-        var idx = db.attendance.findIndex(function (a) {
-          return a.userId === req.userId && a.date === req.date;
-        });
         if (idx === -1) {
           db.attendance.push({
             id: 'ATT-' + req.date + '-' + req.userId,
@@ -1310,9 +1338,30 @@
             distanceMeter: null,
             note: 'Izin disetujui: ' + req.reason
           });
-        } else if (db.attendance[idx].status === 'Alpa') {
+        } else if (db.attendance[idx].status === 'Alpa' || db.attendance[idx].status === 'Menunggu Persetujuan') {
           db.attendance[idx].status = req.type;
-          db.attendance[idx].note = 'Izin disetujui (menggantikan Alpa): ' + req.reason;
+          db.attendance[idx].note = 'Izin disetujui: ' + req.reason;
+        }
+      } else if (payload.status === 'Ditolak') {
+        if (idx === -1) {
+          db.attendance.push({
+            id: 'ATT-' + req.date + '-' + req.userId,
+            sessionId: 'SES-' + req.date,
+            date: req.date,
+            userId: req.userId,
+            status: 'Alpa',
+            checkInTime: null,
+            checkOutTime: null,
+            distanceMeter: null,
+            note: 'Izin ditolak: ' + req.reason
+          });
+        } else if (
+          db.attendance[idx].status === 'Menunggu Persetujuan' ||
+          db.attendance[idx].status === 'Izin' ||
+          db.attendance[idx].status === 'Sakit'
+        ) {
+          db.attendance[idx].status = 'Alpa';
+          db.attendance[idx].note = 'Izin ditolak: ' + req.reason;
         }
       }
 

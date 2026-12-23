@@ -16,7 +16,7 @@
   function statusBadgeClass(status) {
     var s = String(status || '').toLowerCase();
     if (s === 'hadir') return 'badge badge-hadir';
-    if (s === 'terlambat') return 'badge badge-terlambat';
+    if (s === 'terlambat' || s.indexOf('menunggu') !== -1) return 'badge badge-terlambat';
     if (s === 'izin' || s === 'sakit') return 'badge badge-izin';
     if (s === 'alpa') return 'badge badge-alpa';
     return 'badge badge-menunggu';
